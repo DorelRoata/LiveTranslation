@@ -32,6 +32,7 @@ const buildInputs = [
   'server-bible.js',
   'server-message-notes.js',
   'server-support.js',
+  'server-transcripts.js',
   'server.js',
   'src',
   'subtitles.html',

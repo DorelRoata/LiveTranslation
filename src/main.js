@@ -23,6 +23,7 @@ import { buildGeminiAudioMessage, buildGeminiSetupMessage, canForwardGeminiAudio
 import { applyBiblicalGlossary } from './glossary.js';
 import { DEFAULT_NOTES_SETTINGS } from './message-notes.js';
 import { createNotesConsole } from './notes-console.js';
+import { createTranscriptsPanel } from './transcripts-panel.js';
 import {
   AudioDeliveryMonitor,
   decodePcm16Base64,
@@ -48,7 +49,7 @@ const ROTATION_QUIET_MS = 1500;
 const ROTATION_DRAIN_MAX_MS = 8000;
 const TRANSCRIPT_BUBBLE_MAX_CHARS = 320;
 const OPERATOR_SETTINGS_KEY = 'live_translate_operator_settings_v1';
-const APP_VERSION = '1.5.10';
+const APP_VERSION = '1.5.11';
 const SONG_DETECTOR_WASM_ROOT = '/mediapipe/wasm';
 const SONG_DETECTOR_MODEL_URL = '/mediapipe/models/yamnet.tflite';
 const LEGACY_DEFAULT_SYSTEM_INSTRUCTION = 'You are a professional church sermon interpreter. The speaker is preaching in Romanian. Translate their sermon accurately, maintain a respectful and formal religious/church tone, and translate into the target language.';
@@ -615,6 +616,7 @@ resetSettingsBtn.addEventListener('click', () => {
   saveOperatorSettings();
   syncSongDetectorPreference();
   sendToRelay({ type: 'notes-settings', settings: DEFAULT_NOTES_SETTINGS });
+  if (!isRemoteOperator()) sendToRelay({ type: 'transcript-settings', settings: { enabled: false } });
   sendToRelay({
     type: 'projector-display',
     subtitleLineCount: DEFAULT_OPERATOR_SETTINGS.subtitleLineCount,
@@ -1031,6 +1033,7 @@ async function copyDiagnostics() {
     `OBS language: ${obsLanguageSelect.selectedOptions[0]?.textContent || 'Both Languages'}`,
     `Automatic song filter: ${ignoreSongsToggle.checked ? songFilterStatus.textContent : 'Off'}`,
     `Message notes: ${notesConsole.describe()}`,
+    `Local transcripts: ${transcriptsPanel.describe()}`,
     ...statusLines,
     ...audioLossSummary(),
     proxyLine,
@@ -2562,6 +2565,7 @@ function initLocalSubtitlesWS() {
     localReconnectAttempt = 0;
     setHealthItem('local', 'good', 'Connected');
     notesConsole.setConnected(true);
+    transcriptsPanel.setConnected(true);
     logDebug("Connected to local subtitles broadcast server.", "info");
     syncLocalSubtitlesSetup();
     if (isRunning && translationSocketsReady()) {
@@ -2573,6 +2577,7 @@ function initLocalSubtitlesWS() {
     if (localSubtitlesWS !== ws) return;
     localSubtitlesWS = null;
     notesConsole.setConnected(false);
+    transcriptsPanel.setConnected(false);
     const delay = Math.min(1000 * (2 ** localReconnectAttempt), 8000);
     localReconnectAttempt++;
     logDebug(`Disconnected from local subtitles server. Reconnecting in ${Math.round(delay / 1000)}s...`, "info");
@@ -2595,6 +2600,10 @@ function initLocalSubtitlesWS() {
         notesConsole.update(data.state);
       } else if (data.type === 'notes-error') {
         notesConsole.showError(data.error);
+      } else if (data.type === 'transcript-storage') {
+        transcriptsPanel.update(data.state);
+      } else if (data.type === 'transcript-error') {
+        transcriptsPanel.showError(data.error);
       } else if (data.type === 'projector-display') {
         setProjectorDisplayControls(
           data.subtitleLineCount,
@@ -2606,6 +2615,8 @@ function initLocalSubtitlesWS() {
         saveOperatorSettings();
       } else if (data.type === 'sync') {
         if (data.messageNotes) notesConsole.update(data.messageNotes);
+        transcriptsPanel.setLocalAvailable(Boolean(data.transcriptStorage));
+        if (data.transcriptStorage) transcriptsPanel.update(data.transcriptStorage);
         remoteAudioStreaming = Boolean(data.state?.audioSenderStreaming);
         if (audioSourceSelect.value === 'network') {
           setHealthItem('audio', remoteAudioStreaming ? 'good' : 'warning', networkAudioHealthDetail(remoteAudioStreaming));
@@ -2715,6 +2726,9 @@ function syncLocalSubtitlesSetup() {
 
 // Message notes card: switches, buttons, and a preview of the screens.
 const notesConsole = createNotesConsole({ send: sendToRelay, log: logDebug });
+
+// Saved transcripts archive and live local storage controls (host computer only).
+const transcriptsPanel = createTranscriptsPanel({ send: sendToRelay, log: logDebug, isRemote: isRemoteOperator() });
 
 // Initialize local WebSocket connection on page load
 initLocalSubtitlesWS();

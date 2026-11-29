@@ -2,7 +2,7 @@
 
 Live Translate is a low-latency, real-time voice translation application powered by the Google Gemini Live Translate WebSocket API (`v1beta`). It can translate one audio source into one or two target languages, play translated speech, and distribute rolling subtitles and audio to projectors, phones, and OBS across a local network.
 
-The current application version is `v1.5.10`. See [Changelog](./docs/CHANGELOG.md) for what changed and why.
+The current application version is `v1.5.11`. See [Changelog](./docs/CHANGELOG.md) for what changed and why.
 
 ## Screenshots
 
@@ -168,9 +168,10 @@ Important defaults include:
 - Local volume: 100%, but silent while Play on this Mac is off.
 - Subtitle Pace: Smooth with a 200 ms start buffer.
 - Automatically Ignore Songs: off.
+- Save transcripts locally: off.
 - Transcript size: medium.
 
-**Reset Settings to Defaults** restores operator preferences but deliberately keeps the saved Gemini API key.
+**Reset Settings to Defaults** restores operator preferences but deliberately keeps the saved Gemini API key and any previously saved transcript files.
 
 Browser storage is scoped to the exact address. Use `https://localhost:5173/` consistently on the host Mac; a different browser profile or a network-IP dashboard address has separate browser settings.
 
@@ -199,6 +200,15 @@ When the preacher names a passage ("Efeseni 2 cu 16", "John 3:16"), every projec
 - The **Bible & message notes** card on the dashboard turns **Bible verse pop-ups** and **Summary & points** on or off for every screen, adjusts the **Bible text** size (**Small (`S`)**, **Medium (`M`)**, **Large (`L`)** default, **Extra Large (`XL`)**, **`2XL`**) for both single- and dual-language views, sets how long a verse stays, starts notes for a new preacher, and shows any verse on demand. Each screen can also toggle **Summary** or **Bible** for itself. The OBS overlay never shows them.
 
 Settings are saved on the host in `message-notes.json` beside `config.json`.
+
+## Saved local transcripts
+
+Local transcript saving is **off by default**. Turn on the **Save locally** toggle next to **Live Transcripts** to save live speech, translations, Bible verses read, and generated message notes on the host computer in a `transcripts` folder beside `config.json` (`~/Library/Application Support/LiveTranslation/transcripts/` on macOS, `%APPDATA%\LiveTranslation\transcripts\` on Windows, `~/.config/LiveTranslation/transcripts/` on Linux; overridable with `LIVE_TRANSLATION_TRANSCRIPTS_DIR`).
+
+- When enabled, each session is stored as a crash-safe append-only `.jsonl` journal and an atomically updated `.md` Markdown transcript with `[HH:MM:SS]` timestamped paragraphs for every active language.
+- Transcript storage, the **Save locally** switch, and **Saved Transcripts** downloads are available **only on the local computer running the server** (hidden and blocked on other computers, laptops, phones, and OBS). Turning **Save locally** off finishes and saves the current file and stops recording further words; the preference is saved in `transcript-settings.json` beside `config.json`.
+- Open **Saved Transcripts** below the live transcript panels on the host dashboard to view the exact folder path, preview any saved session inline, download `.md` / `.txt` / `.json`, start a new file, or delete old files.
+- **Clear screens** and automatic 9-minute Gemini session rotations never erase or split the saved transcript; a new file starts on **New file**, **New message**, or after 30 minutes of silence.
 
 ## Remote microphone and laptop control
 

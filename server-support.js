@@ -14,6 +14,7 @@ import {
   normalizeSubtitleTextSize
 } from './src/system-setup.js';
 import { createMessageNotes } from './server-message-notes.js';
+import { createTranscriptStore, isValidSessionId } from './server-transcripts.js';
 
 const packageVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).version;
 const MAX_REQUEST_BYTES = 8 * 1024;
@@ -378,7 +379,11 @@ export async function getInstanceInfo() {
   };
 }
 
-export async function getActivityInfo(relay = activeRelay) {
+function isStrictLocalAddress(address = '') {
+  return Boolean(address) && isLocalClient(address);
+}
+
+export async function getActivityInfo(relay = activeRelay, { includeLocalTranscripts = true } = {}) {
   const instance = await getInstanceInfo();
   let apiKey = '';
   try {
@@ -415,8 +420,125 @@ export async function getActivityInfo(relay = activeRelay) {
       lang1: '',
       lang2: ''
     },
-    messageNotes: snapshot?.messageNotes || null
+    messageNotes: snapshot?.messageNotes || null,
+    transcripts: includeLocalTranscripts ? (snapshot?.transcripts || null) : null
   };
+}
+
+async function handleTranscriptsApi(req, res, url) {
+  if (!isStrictLocalAddress(req.socket?.remoteAddress)) {
+    sendJson(res, 403, { error: 'Saved transcripts are only available on the computer running Live Translate.' });
+    return true;
+  }
+
+  const store = activeRelay?.transcripts;
+  if (!store) {
+    sendJson(res, 503, { error: 'Transcript storage is not ready yet.' });
+    return true;
+  }
+
+  if (url.pathname === '/api/transcripts') {
+    if (req.method !== 'GET') {
+      sendJson(res, 405, { error: 'Method not allowed.' });
+      return true;
+    }
+    try {
+      sendJson(res, 200, await store.listSessions());
+    } catch (error) {
+      console.error('Unable to list saved transcripts:', error.message);
+      sendJson(res, 500, { error: 'Unable to list saved transcripts.' });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/transcripts/new') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'Method not allowed.' });
+      return true;
+    }
+    try {
+      await store.startNewSession();
+      sendJson(res, 200, { ok: true, state: store.snapshot() });
+    } catch (error) {
+      console.error('Unable to start a new transcript session:', error.message);
+      sendJson(res, 500, { error: 'Unable to start a new transcript session.' });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/transcripts/settings') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'Method not allowed.' });
+      return true;
+    }
+    try {
+      const body = await readRequestJson(req);
+      if (typeof body.enabled !== 'boolean') {
+        sendJson(res, 400, { error: 'Provide a boolean "enabled" setting.' });
+        return true;
+      }
+      store.applySettings({ enabled: body.enabled });
+      sendJson(res, 200, { ok: true, state: store.snapshot() });
+    } catch (error) {
+      sendJson(res, 400, { error: error.message || 'Unable to update transcript settings.' });
+    }
+    return true;
+  }
+
+  const rawId = url.pathname.slice('/api/transcripts/'.length);
+  let sessionId = '';
+  try {
+    sessionId = decodeURIComponent(rawId);
+  } catch {
+    sendJson(res, 400, { error: 'Invalid transcript session ID.' });
+    return true;
+  }
+
+  if (!isValidSessionId(sessionId)) {
+    sendJson(res, 400, { error: 'Invalid transcript session ID.' });
+    return true;
+  }
+
+  if (req.method === 'GET') {
+    try {
+      const format = url.searchParams.get('format') || 'json';
+      const result = await store.getSession(sessionId, format);
+      if (result.error) {
+        sendJson(res, result.status || 400, { error: result.error });
+        return true;
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (url.searchParams.get('download') === '1') {
+        res.setHeader('Content-Disposition', `attachment; filename="transcript-${sessionId}.${result.ext}"`);
+      }
+      res.end(result.body);
+    } catch (error) {
+      console.error(`Unable to read transcript ${sessionId}:`, error.message);
+      sendJson(res, 500, { error: 'Unable to read transcript.' });
+    }
+    return true;
+  }
+
+  if (req.method === 'DELETE') {
+    try {
+      const result = await store.deleteSession(sessionId);
+      if (result.error) {
+        sendJson(res, result.status || 400, { error: result.error });
+        return true;
+      }
+      sendJson(res, 200, result);
+    } catch (error) {
+      console.error(`Unable to delete transcript ${sessionId}:`, error.message);
+      sendJson(res, 500, { error: 'Unable to delete transcript.' });
+    }
+    return true;
+  }
+
+  sendJson(res, 405, { error: 'Method not allowed.' });
+  return true;
 }
 
 export async function handleRuntimeApi(req, res) {
@@ -427,7 +549,9 @@ export async function handleRuntimeApi(req, res) {
       sendJson(res, 403, { error: 'Activity details are only available on this computer or the local network.' });
       return true;
     }
-    sendJson(res, 200, await getActivityInfo());
+    sendJson(res, 200, await getActivityInfo(activeRelay, {
+      includeLocalTranscripts: isStrictLocalAddress(req.socket?.remoteAddress)
+    }));
     return true;
   }
 
@@ -454,6 +578,7 @@ export async function handleRuntimeApi(req, res) {
       sendJson(res, 403, { error: 'The server can only be stopped from this computer.' });
       return true;
     }
+    await activeRelay?.transcripts?.flush?.().catch(() => {});
     sendJson(res, 200, { ok: true });
     setTimeout(() => process.exit(0), 50);
     return true;
@@ -475,6 +600,10 @@ export async function handleRuntimeApi(req, res) {
       sendJson(res, 503, { error: 'Could not reach the Git repository. Try again when the network is available.' });
     }
     return true;
+  }
+
+  if (url.pathname === '/api/transcripts' || url.pathname.startsWith('/api/transcripts/')) {
+    return handleTranscriptsApi(req, res, url);
   }
 
   if (url.pathname !== '/api/config/api-key') return false;
@@ -528,8 +657,8 @@ export function getActiveRelay() {
   return activeRelay;
 }
 
-// notesOptions: overrides for createMessageNotes (tests pass a fake fetch).
-export function attachLocalRelay(httpServer, existingRelay = null, { notesOptions = {} } = {}) {
+// notesOptions & transcriptOptions: overrides for tests.
+export function attachLocalRelay(httpServer, existingRelay = null, { notesOptions = {}, transcriptOptions = {} } = {}) {
   if (existingRelay) {
     if (httpServer) existingRelay.attach(httpServer);
     activeRelay = existingRelay;
@@ -544,8 +673,28 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
   };
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES, perMessageDeflate: false });
   const attachedServers = new Set();
+
+  function broadcastTranscriptStatus(message) {
+    const serialized = JSON.stringify(message);
+    for (const client of wss.clients) {
+      if (client.wantsTranscriptStatus && client.isLocalClient) send(client, serialized);
+    }
+  }
+
+  const transcripts = createTranscriptStore({
+    configDir: getConfigDir(),
+    broadcast: broadcastTranscriptStatus,
+    ...transcriptOptions
+  });
+  transcripts.setLanguages(subtitleState);
+
   const notes = createMessageNotes({
-    broadcast: message => broadcast(JSON.stringify(message)),
+    broadcast: message => {
+      broadcast(JSON.stringify(message));
+      if (message?.type === 'message-notes' && message.state) {
+        transcripts.updateNotes(message.state);
+      }
+    },
     readApiKey: readStoredApiKey,
     configDir: getConfigDir(),
     ...notesOptions
@@ -559,8 +708,28 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
     send(client, JSON.stringify({ type: 'source', text: addition, seq: sourceLane.seq, full: sourceLane.text }), true);
   }
 
-  function syncMessage() {
-    return JSON.stringify({ type: 'sync', state: subtitleState, messageNotes: notes.snapshot() });
+  function syncMessage(includeLocal = false) {
+    const payload = {
+      type: 'sync',
+      state: subtitleState,
+      messageNotes: notes.snapshot()
+    };
+    if (includeLocal) payload.transcriptStorage = transcripts.snapshot();
+    return JSON.stringify(payload);
+  }
+
+  function broadcastSync() {
+    let localMessage = '';
+    let remoteMessage = '';
+    for (const client of wss.clients) {
+      if (client.isLocalClient) {
+        if (!localMessage) localMessage = syncMessage(true);
+        send(client, localMessage);
+      } else {
+        if (!remoteMessage) remoteMessage = syncMessage(false);
+        send(client, remoteMessage);
+      }
+    }
   }
 
   function send(client, message, lossy = false) {
@@ -604,6 +773,7 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
       if (attachedServers.size === 0) {
         clearInterval(heartbeat);
         notes.dispose();
+        void transcripts.dispose();
         if (activeRelay === relay) activeRelay = null;
       }
     });
@@ -620,10 +790,12 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
       full: subtitleState[lane].text
     }), sender);
     notes.addLane(lane, addition);
+    transcripts.addLane(lane, addition);
   }
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, request) => {
     ws.isAlive = true;
+    ws.isLocalClient = isStrictLocalAddress(request?.socket?.remoteAddress);
     ws.on('pong', () => {
       ws.isAlive = true;
     });
@@ -632,7 +804,7 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
     ws.on('error', error => {
       console.error('Local relay client error:', error.message);
     });
-    send(ws, syncMessage());
+    send(ws, syncMessage(ws.isLocalClient));
 
     ws.on('message', (message) => {
       try {
@@ -649,11 +821,12 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
           appendToLane(data.lane, pieceToAppend(subtitleState[data.lane].text, data.text), ws);
         } else if (data.type === 'replace') {
           Object.assign(subtitleState, applyRelaySnapshot(subtitleState, data));
-          broadcast(syncMessage());
+          broadcastSync();
         } else if (data.type === 'setup') {
           Object.assign(subtitleState, buildSystemSetup(data));
           notes.setLanguages(subtitleState);
-          broadcast(syncMessage());
+          transcripts.setLanguages(subtitleState);
+          broadcastSync();
         } else if (data.type === 'projector-display') {
           subtitleState.subtitleLineCount = normalizeSubtitleLineCount(
             data.subtitleLineCount ?? data.lineCount ?? subtitleState.subtitleLineCount
@@ -686,10 +859,29 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
           if (sourceLane.seq !== before) {
             for (const client of wss.clients) if (client.wantsSource && client !== ws) sendSource(client, data.text);
           }
-          notes.addSource(data.text, typeof data.language === 'string' ? data.language.slice(0, 16) : '');
+          const spokenLang = typeof data.language === 'string' ? data.language.slice(0, 16) : '';
+          notes.addSource(data.text, spokenLang);
+          transcripts.addSource(data.text, spokenLang);
         } else if (data.type === 'source-subscribe') {
           ws.wantsSource = Boolean(data.on);
           if (ws.wantsSource) sendSource(ws);
+        } else if (data.type === 'transcript-subscribe') {
+          if (!ws.isLocalClient) return;
+          ws.wantsTranscriptStatus = Boolean(data.on);
+          if (ws.wantsTranscriptStatus) send(ws, JSON.stringify({ type: 'transcript-storage', state: transcripts.snapshot() }));
+        } else if (data.type === 'transcript-settings') {
+          if (!ws.isLocalClient) return;
+          if (data.settings && typeof data.settings === 'object') transcripts.applySettings(data.settings);
+        } else if (data.type === 'transcript-command') {
+          if (!ws.isLocalClient) return;
+          const action = String(data.action || '');
+          if (action === 'new-session') {
+            void transcripts.startNewSession();
+          } else if (action === 'flush') {
+            void transcripts.flush();
+          } else {
+            send(ws, JSON.stringify({ type: 'transcript-error', action, error: 'Unknown transcript command.' }));
+          }
         } else if (data.type === 'notes-settings') {
           if (data.settings && typeof data.settings === 'object') notes.applySettings(data.settings);
         } else if (data.type === 'notes-command') {
@@ -698,6 +890,7 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
             key: typeof data.key === 'string' ? data.key.slice(0, 40) : ''
           });
           if (error) send(ws, JSON.stringify({ type: 'notes-error', action: data.action, error }));
+          else if (data.action === 'new-message') void transcripts.startNewSession();
         } else if (data.type === 'clear') {
           subtitleState.lang1 = emptyLaneState();
           subtitleState.lang2 = emptyLaneState();
@@ -739,6 +932,7 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
   wss.on('close', () => {
     clearInterval(heartbeat);
     notes.dispose();
+    void transcripts.dispose();
   });
 
   function getSnapshot() {
@@ -783,11 +977,12 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
         lang1: trimPreview(laneDisplayText(subtitleState.lang1)),
         lang2: trimPreview(laneDisplayText(subtitleState.lang2))
       },
-      messageNotes: notes.summary()
+      messageNotes: notes.summary(),
+      transcripts: transcripts.summary()
     };
   }
 
-  const relay = { attach, wss, getSnapshot, notes };
+  const relay = { attach, wss, getSnapshot, notes, transcripts };
   activeRelay = relay;
   if (httpServer) attach(httpServer);
   return relay;

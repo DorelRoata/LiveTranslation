@@ -93,6 +93,22 @@ The API key is stored on the host at:
 
 It is stored outside the repository with user-only permissions, survives application updates, and is not included in Vite bundles. After it is saved, the dashboard does not display the key. Translation connections from the browser use a local proxy on this computer instead of putting the key in a WebSocket URL. The configuration API rejects non-loopback clients and never returns the key.
 
+### Saved transcripts
+
+Local transcript saving is **off by default**. Turn on the **Save locally** switch next to **Live Transcripts** when you want live speech and translations saved to disk on the host computer (outside the repository, so files survive app updates) under:
+
+- **macOS:** `~/Library/Application Support/LiveTranslation/transcripts/`
+- **Windows:** `%APPDATA%\LiveTranslation\transcripts\`
+- **Linux:** `~/.config/LiveTranslation/transcripts/`
+- **Custom override:** set `LIVE_TRANSLATION_TRANSCRIPTS_DIR` to store transcripts in a different folder.
+
+When enabled, each session writes two files named by local start time (for example `2026-11-29_10-30-00`):
+
+- `<session>.md` — human-readable Markdown with session metadata, timestamped paragraphs for Detected Speech and each translation language, Bible verses read, and message notes when enabled (updated atomically).
+- `<session>.jsonl` — crash-safe append-only journal flushed incrementally so an unexpected restart or power cut loses at most a fraction of a second.
+
+No files are created while saving is off or before speech arrives. Turning **Save locally** off finishes and saves any active file cleanly and stops recording further speech. **Clear screens** and Gemini connection rotations never delete or split the saved transcript. A fresh file starts automatically after 30 minutes of silence, when you click **New message** (in Bible & message notes), or when you click **New file** in the dashboard's **Saved Transcripts** drawer. Saved transcripts, download links, and the **Save locally** toggle are available **only on the computer running the server** (for example at `https://localhost:5173/`) and are hidden and blocked (`403`) on other computers, laptops, phones, and OBS. The on/off choice is stored on the host in `transcript-settings.json` beside `config.json` (and reset to **off** by **Reset Settings to Defaults** without deleting saved files).
+
 ### Operator settings
 
 The following values are saved immediately in browser storage:
@@ -128,10 +144,11 @@ Browser storage belongs to the exact origin and browser profile. For predictable
 | Local volume | 100% |
 | Subtitle Pace | Smooth (200 ms buffer) |
 | Automatically Ignore Songs | Off |
+| Save transcripts locally | Off |
 | Transcript size | Medium |
 | System instructions | Built-in church-sermon interpreter and short-phrase pacing prompt |
 
-Reset does not delete the Gemini API key.
+Reset does not delete the Gemini API key or any previously saved transcript files.
 
 ## 7. Play on this Mac and distributed audio
 

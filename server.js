@@ -89,8 +89,9 @@ process.env.LIVE_TRANSLATE_OBS_PORT = enableObs ? String(obsPort) : '';
 const relay = attachLocalRelay(server);
 attachGeminiProxy(server);
 
+let obsServer = null;
 if (enableObs) {
-  const obsServer = http.createServer(async (req, res) => {
+  obsServer = http.createServer(async (req, res) => {
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.writeHead(405).end('Method not allowed');
@@ -115,6 +116,24 @@ if (enableObs) {
     console.log(`OBS overlay: http://${networkIP}:${obsPort}/?obs=true`);
   });
 }
+
+let shuttingDown = false;
+async function gracefulShutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const forceExit = setTimeout(() => process.exit(0), 2000);
+  forceExit.unref?.();
+  try {
+    await relay.transcripts?.flush?.();
+  } catch {
+    // Best-effort flush on shutdown.
+  }
+  server.close();
+  obsServer?.close();
+  process.exit(0);
+}
+process.on('SIGINT', () => { void gracefulShutdown(); });
+process.on('SIGTERM', () => { void gracefulShutdown(); });
 
 function handleServerError(label, listenPort) {
   return error => {

@@ -2,6 +2,15 @@
 
 This file is the operator-facing record of Live Translate releases: what changed, and why. Newest first.
 
+## v1.5.11 — Opt-in local transcript storage and host-only dashboard archive
+
+**Why:** Live transcripts previously existed only in memory (capped in the browser DOM and host message-notes buffer) and were lost when cleared, reloaded, or restarted. Churches that want an offline record of sermons needed durable, crash-safe local transcript files stored strictly on the host computer, off by default unless explicitly enabled.
+
+**What changed:**
+- **Opt-in local transcript storage (Off by default).** Added a **Save locally** switch right next to **Live Transcripts** (off by default; persisted on the host in `transcript-settings.json` beside `config.json` and reset to off by **Reset Settings to Defaults** without deleting existing files). Turning it off mid-session flushes and finalizes the current file cleanly and stops recording further words.
+- **Crash-safe dual-file persistence (`server-transcripts.js`).** When enabled, live speech, translations, Bible verses read, and generated message notes are saved outside the repository under `<configDir>/transcripts` (`~/Library/Application Support/LiveTranslation/transcripts/` on macOS, `%APPDATA%\LiveTranslation\transcripts\` on Windows, `~/.config/LiveTranslation/transcripts/` on Linux; overridable with `LIVE_TRANSLATION_TRANSCRIPTS_DIR`). Each session writes an incremental append-only `.jsonl` journal and an atomically updated `.md` Markdown transcript with `[HH:MM:SS]` paragraphs, without delaying live captions or losing words across **Clear screens** or 9-minute Gemini rotations. A new file starts on **New file**, **New message**, or after 30 minutes of silence, and pending writes flush cleanly on shutdown (`SIGTERM`/`SIGINT` and `/api/shutdown`).
+- **Host-computer-only archive & downloads.** Added a collapsible **Saved Transcripts** drawer on the host dashboard showing the exact folder path, inline preview (`Markdown` / `Plain text` / `JSON`), one-click downloads (`.md`, `.txt`, `.json`), **New file**, and delete controls. All transcript API endpoints (`/api/transcripts*`), WebSocket status/commands, and `/api/activity` transcript metadata are strictly locked to the local computer running the server (`403` and hidden on other computers, laptops, phones, and OBS).
+
 ## v1.5.10 — Selectable Full-Screen translation, Pause Fade upward clearing, and side-to-side Bible verses
 
 **Why:** Operators requested an optional Full-Screen translation layout that uses the whole screen when no Bible verse is shown (and automatically yields when a verse appears), a way to gently fade subtitle lines upward when the speaker pauses instead of leaving text frozen on screen, and wider side-to-side Bible verse cards that use the full projection width.

@@ -594,7 +594,21 @@
           </section>
 
           <div class="transcript-controls-bar">
-            <span class="transcript-heading">Live Transcripts</span>
+            <div class="transcript-heading-group">
+              <span class="transcript-heading">Live Transcripts</span>
+              <div class="transcript-save-bar">
+                <label class="switch-container transcript-save-toggle" title="Save live speech and translations to local Markdown (.md) and journal (.jsonl) files on the host computer.">
+                  <input type="checkbox" id="transcript-autosave-toggle" />
+                  <span class="switch-slider"></span>
+                  <span class="switch-label">Save locally</span>
+                </label>
+                <button type="button" id="transcript-save-pill" class="transcript-save-pill" data-state="off" title="Open saved transcripts">
+                  <span class="transcript-save-dot" aria-hidden="true"></span>
+                  <span id="transcript-save-pill-text">Not saving</span>
+                </button>
+                <button type="button" id="download-current-transcript-btn" class="health-btn" disabled title="Turn on Save locally to capture and download the current transcript.">Download .md</button>
+              </div>
+            </div>
             <div class="transcript-mobile-tabs" role="group" aria-label="Filter mobile transcripts">
               <button type="button" class="transcript-tab-btn active" data-lane="all" aria-pressed="true">All</button>
               <button type="button" class="transcript-tab-btn" data-lane="input" aria-pressed="false">Detected</button>
@@ -661,6 +675,52 @@
             </div>
           </div>
 
+          <details class="transcript-archive-panel glass-card" id="transcript-archive-panel">
+            <summary class="panel-summary transcript-archive-summary">
+              <span>Saved Transcripts</span>
+              <span class="transcript-archive-count" id="transcript-archive-count">0 files</span>
+              <span class="setup-summary-pill transcript-archive-status" id="transcript-archive-status" data-state="off">Save off</span>
+            </summary>
+
+            <div class="transcript-archive-body">
+              <div class="transcript-archive-toolbar">
+                <span class="transcript-archive-mode-note" id="transcript-archive-mode-note">Saving is off by default. Turn on <strong>Save locally</strong> above to record live transcripts on the host computer.</span>
+                <div class="transcript-archive-actions">
+                  <button type="button" id="transcript-new-session-btn" class="health-btn" disabled title="Finish the current transcript file and start a new file on the next speech.">New file</button>
+                  <button type="button" id="transcript-refresh-btn" class="health-btn">Refresh</button>
+                </div>
+              </div>
+
+              <div class="transcript-path-bar">
+                <span class="transcript-path-label">Saved on host</span>
+                <code class="transcript-folder-path" id="transcript-folder-path">Host config folder / transcripts</code>
+                <button type="button" id="transcript-copy-path-btn" class="share-link-btn" disabled>Copy path</button>
+              </div>
+
+              <p class="input-hint transcript-archive-hint" id="transcript-archive-hint" role="status" aria-live="polite" hidden></p>
+
+              <p class="transcript-sessions-empty" id="transcript-sessions-empty">No saved transcripts yet. Turn on "Save locally" above to save live speech and translations as Markdown (.md) and journal (.jsonl) files.</p>
+              <ul class="transcript-sessions-list" id="transcript-sessions-list"></ul>
+
+              <div class="transcript-preview-box" id="transcript-preview-box" hidden>
+                <div class="transcript-preview-head">
+                  <strong class="transcript-preview-title" id="transcript-preview-title">Transcript Preview</strong>
+                  <div class="transcript-preview-controls">
+                    <div class="transcript-preview-formats" role="group" aria-label="Preview format">
+                      <button type="button" class="transcript-preview-format-btn active" data-format="md" aria-pressed="true">Markdown</button>
+                      <button type="button" class="transcript-preview-format-btn" data-format="txt" aria-pressed="false">Plain text</button>
+                      <button type="button" class="transcript-preview-format-btn" data-format="json" aria-pressed="false">JSON</button>
+                    </div>
+                    <button type="button" id="transcript-preview-copy-btn" class="health-btn">Copy</button>
+                    <button type="button" id="transcript-preview-download-btn" class="health-btn primary">Download</button>
+                    <button type="button" id="transcript-preview-close-btn" class="text-btn">Close</button>
+                  </div>
+                </div>
+                <pre class="transcript-preview-content" id="transcript-preview-content"></pre>
+              </div>
+            </div>
+          </details>
+
           <details class="debug-panel glass-card" id="diagnostics-details">
             <summary class="panel-summary">System Status Logs</summary>
             <div class="col-header debug-header">
@@ -674,7 +734,7 @@
       </main>
 
       <footer class="app-footer">
-        <p>Live Translate v1.5.10 <span aria-hidden="true">·</span> Google Gemini Live Translate</p>
+        <p>Live Translate v1.5.11 <span aria-hidden="true">·</span> Google Gemini Live Translate</p>
       </footer>
     </div>
 

@@ -49,7 +49,10 @@ function nextJson(socket) {
 // screen/dashboard socket and resolves with it and the relay's first message.
 async function withRelay(body, relayOptions = {}) {
   const server = http.createServer();
-  const relay = attachLocalRelay(server, null, relayOptions);
+  const relay = attachLocalRelay(server, null, {
+    transcriptOptions: { configDir: '' },
+    ...relayOptions
+  });
   await new Promise((resolve, reject) => {
     server.listen(0, '127.0.0.1', error => error ? reject(error) : resolve());
   });
