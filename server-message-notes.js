@@ -111,6 +111,18 @@ export function createMessageNotes({
     return result;
   }
 
+  function activeListKey() {
+    if (!verse) return '';
+    if (verse.following && readingItem && verses.includes(readingItem)) return readingItem.key;
+    const exact = verses.find(item => item.key === verse.key);
+    if (exact) return exact.key;
+    const containing = verse.ref?.verseStart
+      ? verses.find(item => item.ref.book === verse.ref.book && item.ref.chapter === verse.ref.chapter
+          && referenceVerses(item.ref).includes(verse.ref.verseStart))
+      : null;
+    return containing?.key || verse.key;
+  }
+
   function snapshot() {
     const t = now();
     return {
@@ -118,7 +130,7 @@ export function createMessageNotes({
       messageId,
       notes,
       verses: verses.map(({ key, labels, origin }) => ({ key, labels, origin })),
-      verse: verse && { ...verse, remainingMs: Math.max(0, verse.until - t) },
+      verse: verse && { ...verse, listKey: activeListKey(), remainingMs: Math.max(0, verse.until - t) },
       recap: recapUntil > t ? { remainingMs: recapUntil - t } : null,
       source: spoken ? { code: spoken, name: getLanguageName(spoken, spoken.toUpperCase()) } : null,
       status: { ...status, words: transcriptWords(), notesWords }
@@ -434,12 +446,20 @@ export function createMessageNotes({
     if (!readingBible || readingBible.scheme !== 'eng') return;
     const index = search?.get(readingBible.id);
     if (!index) return;
-    const best = chooseReadingVerse(follower.candidates(index), {
+    const t = now();
+    const activeCurrent = reading && t - reading.at <= READING_GAP_MS ? reading.id : -1;
+    const activeMentions = mentions.filter(item => t - item.at <= MENTION_MS);
+    const inMentionedChapter = activeMentions.length
+      ? id => {
+          const at = verseAt(index, id);
+          return activeMentions.some(m => m.book === at.book && at.chapter >= m.chapter && at.chapter <= (m.chapterEnd || m.chapter) + 1);
+        }
+      : null;
+    const best = chooseReadingVerse(follower.candidates(index, { current: activeCurrent, inMentionedChapter }), {
       need: id => readingNeed(index, id),
-      current: reading ? reading.id : -1
+      current: activeCurrent
     });
     if (!best) return;
-    const t = now();
     if (readingNeed(index, best.id).confirm) {
       const confirmed = unconfirmed && Math.abs(unconfirmed.id - best.id) <= 1 && t - unconfirmed.at <= CONFIRM_MS;
       if (!confirmed) {
@@ -492,7 +512,7 @@ export function createMessageNotes({
       if (announce && added && current === messageId) publish();
       return added;
     });
-    readingItem = verses[verses.length - 1];
+    readingItem = verses.find(entry => entry.key === referenceKey(ref)) || verses[verses.length - 1];
     return task;
   }
 

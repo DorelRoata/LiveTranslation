@@ -46,10 +46,14 @@ function fillVerseText(node, passage, { following = false, limit = 0 } = {}) {
   node.replaceChildren();
   const verses = (passage?.verses || []).slice(0, limit || undefined);
   verses.forEach((verse, index) => {
-    const part = following && index > 0 ? el('span', 'verse-next') : node;
+    if (index > 0) {
+      node.append(document.createTextNode(' '));
+      if (following && index === 1) node.append(el('br', 'verse-next-break'));
+    }
+    const part = el('span', following && index > 0 ? 'verse-part verse-next' : 'verse-part');
     if (verses.length > 1) part.append(el('sup', 'verse-num', String(verse.n)));
-    part.append(document.createTextNode(verse.text + (index < verses.length - 1 ? ' ' : '')));
-    if (part !== node) node.append(part);
+    part.append(document.createTextNode(verse.text));
+    node.append(part);
   });
   if (passage?.truncated && !following) node.append(document.createTextNode(' …'));
 }
@@ -261,7 +265,7 @@ export function createMessageNotesView({ panel, floats, recapOverlay, onLayoutCh
 
   function renderList(lane) {
     const items = (state.verses || []).slice(-LIST_LIMIT);
-    const current = view.verses && verseActive() ? state.verse.key : '';
+    const current = view.verses && verseActive() ? (state.verse.listKey || state.verse.key) : '';
     const listKey = JSON.stringify([lane, current, items.map(item => [item.key, item.labels?.[lane] || item.labels?.lang1 || ''])]);
     if (listKey !== shown.listKey) {
       parts.list.replaceChildren(...items.map(item => {

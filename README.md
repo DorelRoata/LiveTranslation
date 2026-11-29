@@ -2,7 +2,7 @@
 
 Live Translate is a low-latency, real-time voice translation application powered by the Google Gemini Live Translate WebSocket API (`v1beta`). It can translate one audio source into one or two target languages, play translated speech, and distribute rolling subtitles and audio to projectors, phones, and OBS across a local network.
 
-The current application version is `v1.5.8`. See [Changelog](./docs/CHANGELOG.md) for what changed and why.
+The current application version is `v1.5.9`. See [Changelog](./docs/CHANGELOG.md) for what changed and why.
 
 ## Screenshots
 

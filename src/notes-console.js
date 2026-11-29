@@ -161,7 +161,7 @@ export function createNotesConsole({ send, log = () => {} }) {
 
   function renderChips() {
     const items = state?.verses || [];
-    const current = state?.verse && remaining(state.verse) > 0 ? state.verse.key : '';
+    const current = state?.verse && remaining(state.verse) > 0 ? (state.verse.listKey || state.verse.key) : '';
     ui.chips.replaceChildren(...items.map(item => {
       const li = document.createElement('li');
       const button = document.createElement('button');

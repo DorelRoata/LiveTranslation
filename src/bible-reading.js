@@ -34,21 +34,35 @@ export function matchWords(text) {
     .map(word => SAME_WORD.get(word) || word);
 }
 
-// 32-bit FNV-1a of three words. A rare collision only adds one false hit.
-function hashGram(a, b, c) {
-  const text = `${a} ${b} ${c}`;
+// 32-bit FNV-1a of a contiguous slice of normalized words.
+function hashWords(words, start = 0, length = words.length) {
   let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
+  for (let i = 0; i < length; i++) {
+    if (i > 0) {
+      hash ^= 32;
+      hash = Math.imul(hash, 0x01000193);
+    }
+    const word = words[start + i];
+    for (let j = 0; j < word.length; j++) {
+      hash ^= word.charCodeAt(j);
+      hash = Math.imul(hash, 0x01000193);
+    }
   }
   return hash >>> 0;
 }
 
 function gramHashes(words) {
   const hashes = [];
-  for (let i = 0; i + 2 < words.length; i++) hashes.push(hashGram(words[i], words[i + 1], words[i + 2]));
+  for (let i = 0; i + 2 < words.length; i++) hashes.push(hashWords(words, i, 3));
   return hashes;
+}
+
+function latestPhraseEnd(recent, len, targetHash) {
+  if (!len || len > recent.length) return -1;
+  for (let i = recent.length - len; i >= 0; i--) {
+    if (hashWords(recent, i, len) === targetHash) return i + len;
+  }
+  return -1;
 }
 
 // A compact index of verses ({ book, chapter, verse, text }, in Bible order),
@@ -59,13 +73,20 @@ export function buildReadingIndex(entries) {
   const books = new Uint8Array(count);
   const chapters = new Uint8Array(count);
   const verses = new Uint8Array(count);
+  const shortHashes = new Uint32Array(count);
+  const shortLens = new Uint8Array(count);
   const pairHashes = [];
   const pairIds = [];
   entries.forEach((entry, id) => {
     books[id] = entry.book;
     chapters[id] = entry.chapter;
     verses[id] = entry.verse;
-    for (const hash of new Set(gramHashes(matchWords(entry.text)))) {
+    const words = matchWords(entry.text);
+    if (words.length >= 2 && words.length <= 4) {
+      shortHashes[id] = hashWords(words, 0, words.length);
+      shortLens[id] = words.length;
+    }
+    for (const hash of new Set(gramHashes(words))) {
       pairHashes.push(hash);
       pairIds.push(id);
     }
@@ -81,11 +102,13 @@ export function buildReadingIndex(entries) {
     hashes[slot] = hash;
     ids[slot] = pairIds[i];
   });
-  return { count, books, chapters, verses, offsets, hashes, ids };
+  return { count, books, chapters, verses, shortHashes, shortLens, offsets, hashes, ids };
 }
 
 export function readingIndexBuffers(index) {
-  return [index.books, index.chapters, index.verses, index.offsets, index.hashes, index.ids].map(array => array.buffer);
+  return [index.books, index.chapters, index.verses, index.shortHashes, index.shortLens, index.offsets, index.hashes, index.ids]
+    .filter(Boolean)
+    .map(array => array.buffer);
 }
 
 export function verseAt(index, id) {
@@ -104,13 +127,47 @@ export function createReadingFollower() {
       recent = [];
     },
     // Verses sharing at least MIN_SCORE groups with the words just heard,
-    // best first: [{ id, score }].
-    candidates(index) {
+    // best first: [{ id, score }]. When continuing an active reading (or
+    // reading consecutive short verses in an announced chapter), 2–4 word
+    // verses that cannot yield 3 trigrams are matched by exact phrase.
+    candidates(index, { current = -1, inMentionedChapter = null } = {}) {
       const scores = new Map();
       for (const hash of new Set(gramHashes(recent))) {
         const bucket = hash >>> 16;
         for (let i = index.offsets[bucket]; i < index.offsets[bucket + 1]; i++) {
           if (index.hashes[i] === hash) scores.set(index.ids[i], (scores.get(index.ids[i]) || 0) + 1);
+        }
+      }
+      if (index.shortLens && index.shortHashes) {
+        if (current >= 0) {
+          const currentScore = scores.get(current) || 0;
+          for (const offset of [1, 2]) {
+            const id = current + offset;
+            if (id >= index.count || index.books[id] !== index.books[current]) continue;
+            const len = index.shortLens[id];
+            if (!len) continue;
+            const end = latestPhraseEnd(recent, len, index.shortHashes[id]);
+            if (end < 0) continue;
+            // If this short next verse was just spoken at the tail of the buffer,
+            // let it advance cleanly ahead of lingering trigrams from `current`.
+            const boost = offset === 1 && end >= recent.length - 1 ? Math.max(MIN_SCORE, currentScore + 1) : MIN_SCORE;
+            if ((scores.get(id) || 0) < boost) scores.set(id, boost);
+          }
+        } else if (typeof inMentionedChapter === 'function' && recent.length >= 5) {
+          for (let id = 0; id + 1 < index.count; id++) {
+            const len1 = index.shortLens[id];
+            const len2 = index.shortLens[id + 1];
+            if (!len1 || !len2 || len1 + len2 < 5 || len1 + len2 > recent.length) continue;
+            if (index.books[id] !== index.books[id + 1] || index.chapters[id] !== index.chapters[id + 1]) continue;
+            if (!inMentionedChapter(id)) continue;
+            for (let i = 0; i <= recent.length - (len1 + len2); i++) {
+              if (hashWords(recent, i, len1) === index.shortHashes[id]
+                && hashWords(recent, i + len1, len2) === index.shortHashes[id + 1]) {
+                if ((scores.get(id + 1) || 0) < MIN_SCORE) scores.set(id + 1, MIN_SCORE);
+                break;
+              }
+            }
+          }
         }
       }
       const result = [];

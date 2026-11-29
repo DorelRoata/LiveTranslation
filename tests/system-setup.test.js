@@ -111,4 +111,8 @@ test('dashboard and projector markup/CSS wire S-2XL text range, Arial font, and 
 
   const verseNextOpacity = Number(subtitlesHtml.match(/\.verse-next\s*\{[^}]*opacity:\s*([0-9.]+)/)?.[1]);
   assert.ok(verseNextOpacity >= 0.7, `.verse-next opacity (${verseNextOpacity}) must stay readable on bright projectors`);
+
+  const verseNumBlock = subtitlesHtml.match(/\.verse-num\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(verseNumBlock, /line-height:\s*0/);
+  assert.match(subtitlesHtml, /\.verse-part\s*\+\s*\.verse-part\s+\.verse-num/);
 });

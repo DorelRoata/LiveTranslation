@@ -2,6 +2,16 @@
 
 This file is the operator-facing record of Live Translate releases: what changed, and why. Newest first.
 
+## v1.5.9 — Multi-verse and short-verse reading-follow, spacing, and chip-highlight fixes
+
+**Why:** Short 2–4 word Bible verses (such as *1 Thessalonians 5:16–20* or *John 11:35*) had fewer than 3 word trigrams so live reading-follow skipped them, multi-verse cards had uneven line spacing around superscript verse numbers and ran the upcoming reading-follow verse onto the same line, short multi-verse ranges were cut off at 6 verses before reaching the character limit, and the active "Verses read" chip did not stay highlighted while following a live reading range.
+
+**What changed:**
+- **Short-verse reading-follow.** Indexed normalized exact phrases for 2–4 word verses (`shortHashes` / `shortLens`, transferred from the background search worker) so live reading-follow advances reliably through short verses during an active reading or across consecutive short verses in an announced chapter, without adding false triggers during normal preaching.
+- **Even superscript rhythm & cleaner multi-verse layout.** Stabilized `.verse-num` superscripts with `line-height: 0` and top clearance so line heights stay consistent and line-1 verse numbers never clip, added clear spacing between consecutive inline verses (`.verse-part + .verse-part .verse-num`), and placed the upcoming reading-follow verse (`.verse-next`) on its own line whenever space permits (collapsing inline only on 2-line-clamped desktop cards).
+- **Higher verse count cap for short ranges.** Raised `MAX_VERSES_SHOWN` from `6` to `12` (keeping `MAX_TEXT_CHARS = 900`) so short passages like *1 Thessalonians 5:16–22* display completely while long passages still truncate cleanly.
+- **Active chip highlight during reading-follow.** Exposed `listKey` on the active verse snapshot so both projector (`.mp-verse-list`) and dashboard (`#notes-verse-chips`) highlight the live reading range chip as it grows.
+
 ## v1.5.8 — True Arial Bold (700) projector rendering
 
 **Why:** When **Arial** was selected, requesting `font-weight: 800` caused Windows and macOS browsers to match **Arial Black (`900`)** instead of **Arial Bold (`700`)**, making subtitles and Bible references much heavier and wider than standard church song projection Arial (and different from the Bible verse text underneath).

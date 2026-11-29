@@ -185,13 +185,29 @@ test('with the verse service down, a chapter comes from a whole book kept on dis
   }
 });
 
-test('long passages are shortened and marked', async () => {
-  const api = fakeBibleApi({ 'kjv/42/15': chapter('Luke', 32, n => `${'word '.repeat(30)}${n}`) });
+test('long passages are shortened and marked while short multi-verse ranges show completely', async () => {
+  const api = fakeBibleApi({
+    'kjv/42/15': chapter('Luke', 32, n => `${'word '.repeat(30)}${n}`),
+    'kjv/52/5': chapter('1 Thessalonians', 28, n => ({
+      16: 'Rejoice always,',
+      17: 'pray without ceasing,',
+      18: 'in everything give thanks; for this is the will of God in Christ Jesus for you.',
+      19: 'Do not quench the Spirit.',
+      20: 'Do not despise prophecies.',
+      21: 'Test all things; hold fast what is good.',
+      22: 'Abstain from every form of evil.'
+    }[n] || `Short verse ${n}.`))
+  });
   const bible = createBibleLibrary({ fetchImpl: api.fetchImpl, logger: { warn() {} } });
   const passage = await bible.lookupPassage(parseReference('Luke 15:11-32'), 'en', 'kjv');
   assert.ok(passage.verses.length < 22);
   assert.equal(passage.truncated, true);
   assert.equal(passage.verses[0].n, 11);
+
+  const shortRange = await bible.lookupPassage(parseReference('1 Thessalonians 5:16-22'), 'en', 'kjv');
+  assert.equal(shortRange.verses.length, 7);
+  assert.equal(shortRange.truncated, false);
+  assert.equal(shortRange.verses[6].n, 22);
 });
 
 // --- The engine -----------------------------------------------------------------

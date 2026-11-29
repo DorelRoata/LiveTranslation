@@ -17,7 +17,7 @@ const NIV_BASES = [
 ];
 const FETCH_TIMEOUT_MS = 4000;
 const BULK_TIMEOUT_MS = 20_000;
-const MAX_VERSES_SHOWN = 6;
+const MAX_VERSES_SHOWN = 12;
 const MAX_TEXT_CHARS = 900;
 
 // The Bible shown for each subtitle language. `scheme` is how it numbers

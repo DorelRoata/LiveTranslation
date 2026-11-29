@@ -548,6 +548,7 @@
       -webkit-line-clamp: 6;
       overflow: hidden;
       margin: 0.18em 0 0;
+      padding-top: 0.08em;
       font-size: 1em;
       line-height: 1.28;
     }
@@ -573,11 +574,31 @@
       -webkit-line-clamp: 2;
     }
     .verse-num {
+      display: inline-block;
+      line-height: 0;
+      vertical-align: baseline;
+      position: relative;
+      top: -0.34em;
       margin-right: 0.24em;
       font-family: var(--subtitle-font-family);
       font-size: 0.62em;
       font-weight: var(--subtitle-font-weight, 800);
       color: var(--scripture);
+    }
+    .verse-part + .verse-part .verse-num {
+      margin-left: 0.34em;
+    }
+    @media (min-width: 701px) {
+      .message-panel[data-bible-size="xl"] .mp-verse:has(.mp-verse-spoken:not([hidden])) .verse-next-break,
+      .message-panel[data-bible-size="2xl"] .mp-verse:has(.mp-verse-spoken:not([hidden])) .verse-next-break,
+      .message-panel[data-columns="both"] .mp-verse:has(.mp-verse-spoken:not([hidden])) .verse-next-break {
+        display: none;
+      }
+      .message-panel[data-bible-size="xl"] .mp-verse:has(.mp-verse-spoken:not([hidden])) .verse-next .verse-num,
+      .message-panel[data-bible-size="2xl"] .mp-verse:has(.mp-verse-spoken:not([hidden])) .verse-next .verse-num,
+      .message-panel[data-columns="both"] .mp-verse:has(.mp-verse-spoken:not([hidden])) .verse-next .verse-num {
+        margin-left: 0.34em;
+      }
     }
     .verse-timer {
       display: block;
@@ -652,6 +673,7 @@
     .vf-text {
       display: -webkit-box;
       margin: 0.16em 0 0;
+      padding-top: 0.08em;
       overflow: hidden;
       font-size: 1em;
       line-height: 1.28;
@@ -983,7 +1005,7 @@
       <button class="control-btn active" id="btn-verses-toggle" type="button" aria-pressed="true">Bible On</button>
     </div>
     <div style="width: 1px; height: 1.5rem; background: rgba(255,255,255,0.1);"></div>
-    <span style="font-size: 0.65rem; color: rgba(255,255,255,0.3); font-weight: 500; font-family: monospace;">v1.5.8</span>
+    <span style="font-size: 0.65rem; color: rgba(255,255,255,0.3); font-weight: 500; font-family: monospace;">v1.5.9</span>
   </div>
 
   <div class="container" id="subtitles-container">
