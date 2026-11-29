@@ -10,6 +10,7 @@
       --subtitle-lines: 3;
       --subtitle-budget-vh: 38vh;
       --subtitle-font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+      --subtitle-font-weight: 800;
       --subtitle-line-height: 1.15;
       --subtitle-line-gap: 0.25rem;
       --subtitle-bottom-safe: clamp(1rem, 3vh, 2.5rem);
@@ -31,6 +32,7 @@
     }
     body[data-subtitle-font="arial"] {
       --subtitle-font-family: Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif;
+      --subtitle-font-weight: 700;
     }
     body[data-subtitle-font="hyperlegible"] {
       --subtitle-font-family: 'Atkinson Hyperlegible', system-ui, -apple-system, sans-serif;
@@ -221,7 +223,7 @@
     .sub-line,
     .sub-line-active {
       font-size: var(--subtitle-rendered-size);
-      font-weight: 800;
+      font-weight: var(--subtitle-font-weight, 800);
       color: #ffffff;
       line-height: var(--subtitle-line-height);
       margin-bottom: var(--subtitle-line-gap);
@@ -458,7 +460,7 @@
     .mp-title {
       margin: 0 0 0.25em;
       font-size: 1.32em;
-      font-weight: 800;
+      font-weight: var(--subtitle-font-weight, 800);
       line-height: 1.12;
       letter-spacing: 0.005em;
       color: #ffffff;
@@ -500,7 +502,7 @@
       margin-top: -0.06em;
       border-radius: 50%;
       font-size: 0.74em;
-      font-weight: 800;
+      font-weight: var(--subtitle-font-weight, 800);
       line-height: 1;
       color: #1a1f23;
       background: #f0785e;
@@ -522,13 +524,13 @@
     }
     .mp-verse-ref {
       font-size: 1.08em;
-      font-weight: 800;
+      font-weight: var(--subtitle-font-weight, 800);
       line-height: 1.14;
       color: var(--scripture);
     }
     .mp-verse-version {
       font-size: 0.56em;
-      font-weight: 800;
+      font-weight: var(--subtitle-font-weight, 800);
       letter-spacing: 0.12em;
       text-transform: uppercase;
       color: #d5e0e6;
@@ -571,10 +573,10 @@
       -webkit-line-clamp: 2;
     }
     .verse-num {
-      margin-right: 0.18em;
+      margin-right: 0.24em;
       font-family: var(--subtitle-font-family);
       font-size: 0.62em;
-      font-weight: 800;
+      font-weight: var(--subtitle-font-weight, 800);
       color: var(--scripture);
     }
     .verse-timer {
@@ -640,7 +642,7 @@
     .vf-ref {
       display: block;
       font-size: 1.08em;
-      font-weight: 800;
+      font-weight: var(--subtitle-font-weight, 800);
       line-height: 1.14;
       color: var(--scripture);
       white-space: nowrap;
@@ -734,7 +736,7 @@
     .src-lines {
       margin: 0;
       font-size: var(--subtitle-rendered-size);
-      font-weight: 800;
+      font-weight: var(--subtitle-font-weight, 800);
       line-height: var(--subtitle-line-height);
       color: #ffffff;
       text-shadow: 0 0 10px rgba(255, 255, 255, 0.15);
@@ -981,7 +983,7 @@
       <button class="control-btn active" id="btn-verses-toggle" type="button" aria-pressed="true">Bible On</button>
     </div>
     <div style="width: 1px; height: 1.5rem; background: rgba(255,255,255,0.1);"></div>
-    <span style="font-size: 0.65rem; color: rgba(255,255,255,0.3); font-weight: 500; font-family: monospace;">v1.5.7</span>
+    <span style="font-size: 0.65rem; color: rgba(255,255,255,0.3); font-weight: 500; font-family: monospace;">v1.5.8</span>
   </div>
 
   <div class="container" id="subtitles-container">

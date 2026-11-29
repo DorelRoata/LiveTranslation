@@ -100,7 +100,8 @@ test('dashboard and projector markup/CSS wire S-2XL text range, Arial font, and 
 
   assert.match(indexHtml, /<option value="arial">Arial<\/option>/);
   assert.match(subtitlesHtml, /<option value="arial">Arial<\/option>/);
-  assert.match(subtitlesHtml, /body\[data-subtitle-font="arial"\]\s*\{[^}]*Arial/);
+  assert.match(subtitlesHtml, /body\[data-subtitle-font="arial"\]\s*\{[^}]*Arial[^}]*--subtitle-font-weight:\s*700/);
+  assert.match(subtitlesHtml, /\.sub-line,\s*\.sub-line-active\s*\{[^}]*font-weight:\s*var\(--subtitle-font-weight,\s*800\)/);
 
   // Sanctuary projector readability: bold selected projector font + readable dimmed next verse.
   const verseTextBlock = subtitlesHtml.match(/\.mp-verse-text,\s*\.vf-text\s*\{[^}]*\}/)?.[0] || '';

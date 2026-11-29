@@ -2,6 +2,14 @@
 
 This file is the operator-facing record of Live Translate releases: what changed, and why. Newest first.
 
+## v1.5.8 — True Arial Bold (700) projector rendering
+
+**Why:** When **Arial** was selected, requesting `font-weight: 800` caused Windows and macOS browsers to match **Arial Black (`900`)** instead of **Arial Bold (`700`)**, making subtitles and Bible references much heavier and wider than standard church song projection Arial (and different from the Bible verse text underneath).
+
+**What changed:**
+- **True Arial Bold (`700`) weight.** Added `--subtitle-font-weight` (`800` default for Outfit and other fonts, `700` for `Arial`) across subtitles, spoken-language captions, Bible references, version badges, verse numbers, and notes headings so selecting **Arial** renders true **Arial Bold** consistently everywhere on the projector, matching standard song projection and fitting more words cleanly per line.
+- **Verse number spacing.** Slightly widened superscript verse-number spacing (`0.24em`) so verse numbers sit cleanly beside bold scripture text.
+
 ## v1.5.7 — High-contrast sanctuary projector Bible typography and tighter vertical spacing
 
 **Why:** On bright sanctuary projectors washed out by ambient daylight, regular-weight Georgia serif Bible text looked faint and small compared to the bold subtitles above it, the dimmed preview next verse (`42%` opacity) nearly disappeared during live reading-follow, and centering scripture inside the lower half left a large blank gap between subtitles and the verse card.
