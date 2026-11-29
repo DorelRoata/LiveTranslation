@@ -5,7 +5,9 @@ import {
   countWords,
   getLanguageName,
   normalizeSubtitleFont,
+  normalizeSubtitleFullScreen,
   normalizeSubtitleLineCount,
+  normalizeSubtitlePauseFade,
   normalizeSubtitleTextSize
 } from '../src/system-setup.js';
 
@@ -31,9 +33,11 @@ test('setup payload is the source of truth for projector, OBS, and dashboard', (
   assert.equal(setup.subtitleLineCount, 3);
   assert.equal(setup.subtitleTextSize, 'lg');
   assert.equal(setup.subtitleFont, 'outfit');
+  assert.equal(setup.subtitleFullScreen, false);
+  assert.equal(setup.subtitlePauseFade, 'off');
 });
 
-test('subtitle line count, text size, and font keep valid values and normalize invalid ones', () => {
+test('subtitle line count, text size, font, full-screen, and pause-fade keep valid values and normalize invalid ones', () => {
   for (const lines of [2, 3, 4, 5]) {
     assert.equal(normalizeSubtitleLineCount(lines), lines);
     assert.equal(buildSystemSetup({ subtitleLineCount: lines }).subtitleLineCount, lines);
@@ -57,6 +61,19 @@ test('subtitle line count, text size, and font keep valid values and normalize i
   for (const invalid of ['comic', '', null]) {
     assert.equal(normalizeSubtitleFont(invalid), 'outfit');
   }
+
+  assert.equal(normalizeSubtitleFullScreen(true), true);
+  assert.equal(normalizeSubtitleFullScreen(false), false);
+  assert.equal(buildSystemSetup({ subtitleFullScreen: true }).subtitleFullScreen, true);
+  assert.equal(buildSystemSetup({ subtitleFullScreen: 'no' }).subtitleFullScreen, false);
+
+  for (const fade of ['off', 'fast', 'normal', 'slow']) {
+    assert.equal(normalizeSubtitlePauseFade(fade), fade);
+    assert.equal(buildSystemSetup({ subtitlePauseFade: fade }).subtitlePauseFade, fade);
+  }
+  for (const invalid of ['instant', '', null, 10]) {
+    assert.equal(normalizeSubtitlePauseFade(invalid), 'off');
+  }
 });
 
 test('disabling language 2 clears dual layout for every client', () => {
@@ -79,7 +96,7 @@ test('counts words for the dashboard word counter', () => {
   assert.equal(countWords(null), 0);
 });
 
-test('dashboard and projector markup/CSS wire S-2XL text range, Arial font, and dual-language Bible sizing', async () => {
+test('dashboard and projector markup/CSS wire S-2XL text range, Arial font, dual-language Bible sizing, full-screen, pause-fade, and side-to-side verses', async () => {
   const { readFileSync } = await import('node:fs');
   const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const subtitlesHtml = readFileSync(new URL('../subtitles.html', import.meta.url), 'utf8');
@@ -93,10 +110,26 @@ test('dashboard and projector markup/CSS wire S-2XL text range, Arial font, and 
     assert.match(subtitlesHtml, new RegExp(`\\.message-panel\\[data-bible-size="${size}"\\],\\s*\\.verse-float\\[data-bible-size="${size}"\\]`));
   }
 
-  // .verse-float must not reset --bible-scale after [data-bible-size] rules.
+  // .verse-float must not reset --bible-scale after [data-bible-size] rules, and spans side to side.
   const verseFloatBlock = subtitlesHtml.match(/\.verse-float\s*\{[^}]*\}/)?.[0] || '';
   assert.ok(verseFloatBlock.length > 0, '.verse-float rule exists');
   assert.doesNotMatch(verseFloatBlock, /--bible-scale\s*:/, '.verse-float must not override --bible-scale');
+  assert.match(verseFloatBlock, /width:\s*100%/);
+  assert.match(verseFloatBlock, /max-width:\s*none/);
+
+  // .mp-scripture spans side to side while QR clearance remains intact.
+  const mpScriptureBlock = subtitlesHtml.match(/\.mp-scripture\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(mpScriptureBlock, /width:\s*100%/);
+  assert.match(mpScriptureBlock, /max-width:\s*none/);
+  assert.match(subtitlesHtml, /body\.qr-on\s+\.message-panel\s*\{[^}]*padding-right:/);
+
+  // Full-screen and pause-fade controls default off in both dashboard and projector.
+  assert.match(indexHtml, /id="projector-fullscreen-btn"[^>]*aria-pressed="false"/);
+  assert.match(indexHtml, /id="projector-fade-select"/);
+  assert.match(subtitlesHtml, /<body[^>]*data-subtitle-fullscreen="false"[^>]*data-subtitle-fade="off"/);
+  assert.match(subtitlesHtml, /id="btn-fullscreen-toggle"[^>]*aria-pressed="false"/);
+  assert.match(subtitlesHtml, /id="subtitle-fade-select"/);
+  assert.match(subtitlesHtml, /body\.single-language-layout\[data-subtitle-fullscreen="true"\]:not\(\.obs-mode\):not\(:has\(#message-panel:not\(\[hidden\]\)\)\)/);
 
   assert.match(indexHtml, /<option value="arial">Arial<\/option>/);
   assert.match(subtitlesHtml, /<option value="arial">Arial<\/option>/);

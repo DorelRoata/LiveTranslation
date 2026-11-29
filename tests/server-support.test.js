@@ -378,7 +378,7 @@ test('release update check compares semantic versions and works without a Git wo
   assert.equal(currentStatus.updateAvailable, false);
 });
 
-test('projector display updates broadcast S-2XL text size and Arial font live and sync to late screens', async () => {
+test('projector display updates broadcast S-2XL text size, Arial font, full-screen, and pause-fade live and sync to late screens', async () => {
   await withRelay(async ({ connect }) => {
     const { socket: viewer } = await connect();
     const { socket: dashboard } = await connect();
@@ -387,20 +387,43 @@ test('projector display updates broadcast S-2XL text size and Arial font live an
       type: 'projector-display',
       subtitleLineCount: 4,
       subtitleTextSize: '2xl',
-      subtitleFont: 'arial'
+      subtitleFont: 'arial',
+      subtitleFullScreen: true,
+      subtitlePauseFade: 'normal'
     }));
     const broadcast = await nextJson(viewer);
     assert.deepEqual(broadcast, {
       type: 'projector-display',
       subtitleLineCount: 4,
       subtitleTextSize: '2xl',
+      subtitleFont: 'arial',
+      subtitleFullScreen: true,
+      subtitlePauseFade: 'normal'
+    });
+
+    // Legacy payloads omitting new fields preserve existing values cleanly.
+    dashboard.send(JSON.stringify({
+      type: 'projector-display',
+      subtitleLineCount: 3,
+      subtitleTextSize: 'lg',
       subtitleFont: 'arial'
+    }));
+    const legacyBroadcast = await nextJson(viewer);
+    assert.deepEqual(legacyBroadcast, {
+      type: 'projector-display',
+      subtitleLineCount: 3,
+      subtitleTextSize: 'lg',
+      subtitleFont: 'arial',
+      subtitleFullScreen: true,
+      subtitlePauseFade: 'normal'
     });
 
     const { hello } = await connect();
-    assert.equal(hello.state.subtitleLineCount, 4);
-    assert.equal(hello.state.subtitleTextSize, '2xl');
+    assert.equal(hello.state.subtitleLineCount, 3);
+    assert.equal(hello.state.subtitleTextSize, 'lg');
     assert.equal(hello.state.subtitleFont, 'arial');
+    assert.equal(hello.state.subtitleFullScreen, true);
+    assert.equal(hello.state.subtitlePauseFade, 'normal');
   });
 });
 

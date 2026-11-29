@@ -291,8 +291,12 @@ export function createMessageNotesView({ panel, floats, recapOverlay, onLayoutCh
     const bibleSize = normalizeBibleSize(settings.bibleSize);
     panel.dataset.bibleSize = bibleSize;
 
-    const wasVerseVisible = !panel.hidden && !parts.verse.hidden;
+    const wasPanelVisible = !panel.hidden;
+    const wasVerseVisible = wasPanelVisible && !parts.verse.hidden;
     panel.hidden = !visible;
+    if (wasPanelVisible !== visible) {
+      onLayoutChange?.();
+    }
     if (!visible) {
       shown.verseContentKey = '';
       shown.versePrimaryKey = '';

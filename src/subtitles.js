@@ -5,7 +5,21 @@ import '@fontsource/barlow-semi-condensed/700.css';
 import QRCode from 'qrcode';
 import { obsLanguageToViewMode } from './obs-language.js';
 import { emptyLaneState, laneUpdatePlan, normalizeLaneState } from './caption-stream.js';
-import { getLanguageName, normalizeSubtitleFont, normalizeSubtitleLineCount, normalizeSubtitleTextSize } from './system-setup.js';
+import {
+  getLanguageName,
+  normalizeSubtitleFont,
+  normalizeSubtitleFullScreen,
+  normalizeSubtitleLineCount,
+  normalizeSubtitlePauseFade,
+  normalizeSubtitleTextSize
+} from './system-setup.js';
+import {
+  computeFullScreenLineCount,
+  countVisibleLaneLines,
+  getPauseFadeConfig,
+  getPauseFadeStepDelay,
+  popOldestDisplayedLine
+} from './subtitle-fade.js';
 import { decodePcm16Base64, schedulePlayback } from './pcm-audio.js';
 import { createScreenWakeLock } from './wake-lock.js';
 import { createMessageNotesView } from './message-notes-view.js';
@@ -51,6 +65,8 @@ let subtitleState = {
   subtitleLineCount: 3,
   subtitleTextSize: "lg",
   subtitleFont: "outfit",
+  subtitleFullScreen: false,
+  subtitlePauseFade: "off",
   isDual: false,
   obsLanguage: "both"
 };
@@ -91,8 +107,15 @@ const btnWakeLock = document.getElementById('btn-wake-lock');
 const subtitleLineButtons = document.querySelectorAll('.subtitle-lines-btn');
 const subtitleSizeButtons = document.querySelectorAll('.subtitle-size-btn');
 const subtitleFontSelect = document.getElementById('subtitle-font-select');
+const btnFullScreenToggle = document.getElementById('btn-fullscreen-toggle');
+const subtitleFadeSelect = document.getElementById('subtitle-fade-select');
 const secLang1 = document.getElementById('sec-lang1');
 const secLang2 = document.getElementById('sec-lang2');
+const messagePanel = document.getElementById('message-panel');
+const verseFloats = {
+  lang1: document.getElementById('verse-float-lang1'),
+  lang2: document.getElementById('verse-float-lang2')
+};
 
 // QR DOM Elements
 const btnQrToggle = document.getElementById('btn-qr-toggle');
@@ -110,11 +133,8 @@ const SCREEN_NOTES_PARTS = {
 // v1.5.0 had one button for both.
 const OLD_PROJECTOR_NOTES_KEY = 'live_translate_projector_notes';
 const notesView = createMessageNotesView({
-  panel: document.getElementById('message-panel'),
-  floats: {
-    lang1: document.getElementById('verse-float-lang1'),
-    lang2: document.getElementById('verse-float-lang2')
-  },
+  panel: messagePanel,
+  floats: verseFloats,
   recapOverlay: document.getElementById('recap-overlay'),
   onLayoutChange: () => scheduleVisibleLaneReflow()
 });
@@ -147,6 +167,8 @@ let audioEnabled = false;
 let visibleLineCount = 3;
 let subtitleTextSize = 'lg';
 let subtitleFont = 'outfit';
+let subtitleFullScreen = false;
+let subtitlePauseFade = 'off';
 let hasLocalDisplayOverride = false;
 const SUBTITLE_DISPLAY_SETTINGS_KEY = 'live_translate_subtitle_display';
 
@@ -234,13 +256,44 @@ function scheduleVisibleLaneReflow() {
 window.addEventListener('resize', scheduleVisibleLaneReflow, { passive: true });
 document.fonts?.ready.then(scheduleVisibleLaneReflow);
 
-function applySubtitleDisplaySettings(lineCount, textSize, font = subtitleFont, persist = true) {
+// Pause-fade state per lane: tracks quiet time since the last word rendered so
+// lines can fade cleanly upward when the speaker stops talking.
+const PAUSE_FADE_DURATION_MS = 420;
+const lastLaneActivityAt = { lang1: 0, lang2: 0 };
+const nextPauseFadeAt = { lang1: 0, lang2: 0 };
+const pauseFadeActive = { lang1: false, lang2: false };
+
+function markLaneActivity(lane, now = performance.now()) {
+  lastLaneActivityAt[lane] = now;
+  pauseFadeActive[lane] = false;
+  nextPauseFadeAt[lane] = 0;
+}
+
+function resetLanePauseFade(lane) {
+  lastLaneActivityAt[lane] = 0;
+  pauseFadeActive[lane] = false;
+  nextPauseFadeAt[lane] = 0;
+}
+
+function applySubtitleDisplaySettings(
+  lineCount,
+  textSize,
+  font = subtitleFont,
+  fullScreen = subtitleFullScreen,
+  pauseFade = subtitlePauseFade,
+  persist = true
+) {
+  const previousFade = subtitlePauseFade;
   visibleLineCount = normalizeSubtitleLineCount(lineCount);
   subtitleTextSize = normalizeSubtitleTextSize(textSize);
   subtitleFont = normalizeSubtitleFont(font);
+  subtitleFullScreen = normalizeSubtitleFullScreen(fullScreen);
+  subtitlePauseFade = normalizeSubtitlePauseFade(pauseFade);
   document.body.dataset.subtitleSize = subtitleTextSize;
   document.body.dataset.subtitleLines = String(visibleLineCount);
   document.body.dataset.subtitleFont = subtitleFont;
+  document.body.dataset.subtitleFullscreen = String(subtitleFullScreen);
+  document.body.dataset.subtitleFade = subtitlePauseFade;
   document.body.style.setProperty('--subtitle-lines', String(visibleLineCount));
   document.body.style.setProperty('--src-lines', String(visibleLineCount));
 
@@ -257,13 +310,37 @@ function applySubtitleDisplaySettings(lineCount, textSize, font = subtitleFont, 
   if (subtitleFontSelect) {
     subtitleFontSelect.value = subtitleFont;
   }
+  if (btnFullScreenToggle) {
+    btnFullScreenToggle.classList.toggle('active', subtitleFullScreen);
+    btnFullScreenToggle.setAttribute('aria-pressed', String(subtitleFullScreen));
+    btnFullScreenToggle.textContent = subtitleFullScreen ? 'Full On' : 'Full Off';
+  }
+  if (subtitleFadeSelect) {
+    subtitleFadeSelect.value = subtitlePauseFade;
+  }
+
+  originalView.setPauseFade(subtitlePauseFade);
+  if (subtitlePauseFade !== previousFade) {
+    const now = performance.now();
+    for (const lane of ['lang1', 'lang2']) {
+      if (subtitlePauseFade === 'off') {
+        resetLanePauseFade(lane);
+      } else if (displayState[lane].lines.length > 0 || displayState[lane].activeLine) {
+        markLaneActivity(lane, now);
+      } else {
+        resetLanePauseFade(lane);
+      }
+    }
+  }
 
   if (persist) {
     try {
       localStorage.setItem(SUBTITLE_DISPLAY_SETTINGS_KEY, JSON.stringify({
         lineCount: visibleLineCount,
         textSize: subtitleTextSize,
-        font: subtitleFont
+        font: subtitleFont,
+        fullScreen: subtitleFullScreen,
+        pauseFade: subtitlePauseFade
       }));
     } catch (error) {
       console.warn('Unable to save subtitle display settings:', error);
@@ -279,35 +356,52 @@ function loadSubtitleDisplaySettings() {
     if (raw) {
       const saved = JSON.parse(raw);
       hasLocalDisplayOverride = true;
-      applySubtitleDisplaySettings(saved.lineCount, saved.textSize, saved.font, false);
+      applySubtitleDisplaySettings(
+        saved.lineCount,
+        saved.textSize,
+        saved.font,
+        saved.fullScreen,
+        saved.pauseFade,
+        false
+      );
       return;
     }
     hasLocalDisplayOverride = false;
-    applySubtitleDisplaySettings(3, 'lg', 'outfit', false);
+    applySubtitleDisplaySettings(3, 'lg', 'outfit', false, 'off', false);
   } catch (error) {
     console.warn('Unable to load subtitle display settings:', error);
     hasLocalDisplayOverride = false;
-    applySubtitleDisplaySettings(3, 'lg', 'outfit', false);
+    applySubtitleDisplaySettings(3, 'lg', 'outfit', false, 'off', false);
   }
 }
 
 subtitleLineButtons.forEach(button => {
   button.addEventListener('click', () => {
     hasLocalDisplayOverride = true;
-    applySubtitleDisplaySettings(button.dataset.lines, subtitleTextSize, subtitleFont);
+    applySubtitleDisplaySettings(button.dataset.lines, subtitleTextSize, subtitleFont, subtitleFullScreen, subtitlePauseFade);
     resetControlsTimer();
   });
 });
 subtitleSizeButtons.forEach(button => {
   button.addEventListener('click', () => {
     hasLocalDisplayOverride = true;
-    applySubtitleDisplaySettings(visibleLineCount, button.dataset.size, subtitleFont);
+    applySubtitleDisplaySettings(visibleLineCount, button.dataset.size, subtitleFont, subtitleFullScreen, subtitlePauseFade);
     resetControlsTimer();
   });
 });
 subtitleFontSelect?.addEventListener('change', () => {
   hasLocalDisplayOverride = true;
-  applySubtitleDisplaySettings(visibleLineCount, subtitleTextSize, subtitleFontSelect.value);
+  applySubtitleDisplaySettings(visibleLineCount, subtitleTextSize, subtitleFontSelect.value, subtitleFullScreen, subtitlePauseFade);
+  resetControlsTimer();
+});
+btnFullScreenToggle?.addEventListener('click', () => {
+  hasLocalDisplayOverride = true;
+  applySubtitleDisplaySettings(visibleLineCount, subtitleTextSize, subtitleFont, !subtitleFullScreen, subtitlePauseFade);
+  resetControlsTimer();
+});
+subtitleFadeSelect?.addEventListener('change', () => {
+  hasLocalDisplayOverride = true;
+  applySubtitleDisplaySettings(visibleLineCount, subtitleTextSize, subtitleFont, subtitleFullScreen, subtitleFadeSelect.value);
   resetControlsTimer();
 });
 loadSubtitleDisplaySettings();
@@ -371,6 +465,52 @@ const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
 const measurementCanvas = document.createElement('canvas');
 const measurementContext = measurementCanvas.getContext('2d');
 
+function isFullScreenActiveForLane(lane) {
+  if (!subtitleFullScreen || obsMode) return false;
+  if (viewMode !== 'both') {
+    return !(messagePanel && !messagePanel.hidden);
+  }
+  const floatCard = verseFloats[lane];
+  return !(floatCard && !floatCard.hidden);
+}
+
+function getEffectiveVisibleLines(lane) {
+  if (!isFullScreenActiveForLane(lane)) return visibleLineCount;
+  const element = document.getElementById(`sub-${lane}`);
+  if (!element || element.clientHeight <= 0) return visibleLineCount;
+
+  const containerStyle = window.getComputedStyle(element);
+  const paddingTop = Number.parseFloat(containerStyle.paddingTop) || 0;
+  const paddingBottom = Number.parseFloat(containerStyle.paddingBottom) || 0;
+  const availableHeight = element.clientHeight - paddingTop - paddingBottom;
+  if (availableHeight <= 0) return visibleLineCount;
+
+  let lineNode = activeDOMLine[lane]?.isConnected ? activeDOMLine[lane] : element.querySelector('.sub-line-active, .sub-line');
+  let probe = null;
+  if (!lineNode) {
+    probe = document.createElement('div');
+    probe.className = 'sub-line-active';
+    probe.style.visibility = 'hidden';
+    probe.style.position = 'absolute';
+    probe.textContent = 'Ag';
+    element.appendChild(probe);
+    lineNode = probe;
+  }
+  const lineStyle = window.getComputedStyle(lineNode);
+  const fontSizePx = Number.parseFloat(lineStyle.fontSize) || 0;
+  const parsedLineHeight = Number.parseFloat(lineStyle.lineHeight);
+  const lineHeightPx = Number.isFinite(parsedLineHeight) ? parsedLineHeight : fontSizePx * 1.15;
+  const lineGapPx = Number.parseFloat(lineStyle.marginBottom) || 0;
+  probe?.remove();
+
+  return computeFullScreenLineCount({
+    availableHeight,
+    lineHeightPx,
+    lineGapPx,
+    fallbackLines: visibleLineCount
+  });
+}
+
 function rebuildSubtitleDOM(lane, populateActive = true) {
   if (viewMode === 'lang1' && lane !== 'lang1') return;
   if (viewMode === 'lang2' && lane !== 'lang2') return;
@@ -379,7 +519,8 @@ function rebuildSubtitleDOM(lane, populateActive = true) {
   if (!element) return;
 
   // Full rebuild: history lines + fresh active line element
-  const historyLines = displayState[lane].lines.slice(-(visibleLineCount - 1));
+  const maxLines = getEffectiveVisibleLines(lane);
+  const historyLines = displayState[lane].lines.slice(-Math.max(0, maxLines - 1));
   let html = historyLines
     .map(line => `<div class="sub-line">${escapeHtml(line)}</div>`)
     .join("");
@@ -445,6 +586,66 @@ function clearLeavingLine(lane) {
   line.remove();
 }
 
+function createLeavingClone(lane, outgoingLine, outgoingRect) {
+  if (!outgoingLine || reducedMotionQuery.matches || !outgoingLine.textContent.trim()) return null;
+  const computed = window.getComputedStyle(outgoingLine);
+  const clone = document.createElement('div');
+  clone.className = 'sub-line sub-line-leaving';
+  clone.textContent = outgoingLine.textContent;
+  clone.style.top = `${outgoingRect.top}px`;
+  clone.style.left = `${outgoingRect.left}px`;
+  clone.style.width = `${outgoingRect.width}px`;
+  clone.style.fontSize = computed.fontSize;
+  clone.style.fontWeight = computed.fontWeight;
+  clone.style.fontFamily = computed.fontFamily;
+  clone.style.lineHeight = computed.lineHeight;
+  document.body.appendChild(clone);
+  leavingDOMLine[lane] = clone;
+  return clone;
+}
+
+function animateLeavingClone(lane, outgoingClone, { durationMs = LINE_ADVANCE_DURATION_MS, shiftY = '-0.45em' } = {}) {
+  if (!outgoingClone) return;
+  if (typeof outgoingClone.animate === 'function') {
+    const animation = outgoingClone.animate([
+      { opacity: 1, transform: 'translateY(0)' },
+      { opacity: 0, transform: `translateY(${shiftY})` }
+    ], {
+      duration: durationMs,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'forwards'
+    });
+    const removeClone = () => {
+      if (leavingDOMLine[lane] === outgoingClone) leavingDOMLine[lane] = null;
+      outgoingClone.remove();
+    };
+    animation.onfinish = removeClone;
+    animation.oncancel = removeClone;
+  } else {
+    if (leavingDOMLine[lane] === outgoingClone) leavingDOMLine[lane] = null;
+    outgoingClone.remove();
+  }
+}
+
+function animateRemainingLines(lines, previousPositions, excludedLine, durationMs = LINE_ADVANCE_DURATION_MS) {
+  if (reducedMotionQuery.matches) return;
+  for (const line of lines) {
+    if (line === excludedLine || !line.isConnected || typeof line.animate !== 'function') continue;
+    const previousRect = previousPositions.get(line);
+    if (!previousRect) continue;
+    const nextRect = line.getBoundingClientRect();
+    const offsetY = previousRect.top - nextRect.top;
+    if (Math.abs(offsetY) < 1) continue;
+    line.animate([
+      { transform: `translateY(${offsetY}px)` },
+      { transform: 'translateY(0)' }
+    ], {
+      duration: durationMs,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+    });
+  }
+}
+
 function advanceSubtitleDOM(lane, word) {
   if ((viewMode === 'lang1' && lane !== 'lang1') ||
       (viewMode === 'lang2' && lane !== 'lang2')) return;
@@ -457,27 +658,19 @@ function advanceSubtitleDOM(lane, word) {
     return;
   }
 
+  const maxLines = getEffectiveVisibleLines(lane);
   const previousLines = Array.from(element.children);
   const previousPositions = new Map(previousLines.map(line => [line, line.getBoundingClientRect()]));
-  const outgoingLine = previousLines.length >= visibleLineCount ? previousLines[0] : null;
+  const outgoingLine = previousLines.length >= maxLines ? previousLines[0] : null;
   previousLines.forEach(line => line.getAnimations?.().forEach(animation => animation.cancel()));
   clearLeavingLine(lane);
 
-  let outgoingClone = null;
-  if (outgoingLine && !reducedMotionQuery.matches) {
-    const outgoingRect = previousPositions.get(outgoingLine);
-    outgoingClone = document.createElement('div');
-    outgoingClone.className = 'sub-line sub-line-leaving';
-    outgoingClone.textContent = outgoingLine.textContent;
-    outgoingClone.style.top = `${outgoingRect.top}px`;
-    outgoingClone.style.left = `${outgoingRect.left}px`;
-    outgoingClone.style.width = `${outgoingRect.width}px`;
-    outgoingClone.style.fontSize = window.getComputedStyle(outgoingLine).fontSize;
-    document.body.appendChild(outgoingClone);
-    leavingDOMLine[lane] = outgoingClone;
-  }
+  const outgoingClone = outgoingLine ? createLeavingClone(lane, outgoingLine, previousPositions.get(outgoingLine)) : null;
 
   outgoingLine?.remove();
+  while (element.children.length >= maxLines && element.firstElementChild !== currentActive) {
+    element.firstElementChild.remove();
+  }
 
   currentActive.className = 'sub-line';
   const nextActive = document.createElement('div');
@@ -486,44 +679,54 @@ function advanceSubtitleDOM(lane, word) {
   activeDOMLine[lane] = nextActive;
   appendWordSpan(lane, word, true);
 
-  if (reducedMotionQuery.matches) {
-    return;
+  animateRemainingLines(previousLines, previousPositions, outgoingLine, LINE_ADVANCE_DURATION_MS);
+  animateLeavingClone(lane, outgoingClone, { durationMs: LINE_ADVANCE_DURATION_MS, shiftY: '-0.45em' });
+}
+
+function fadeOldestVisibleLine(lane) {
+  const maxLines = getEffectiveVisibleLines(lane);
+  const popped = popOldestDisplayedLine(displayState[lane], maxLines);
+  if (!popped.changed) return 0;
+
+  if ((viewMode === 'lang1' && lane !== 'lang1') ||
+      (viewMode === 'lang2' && lane !== 'lang2') ||
+      viewMode === 'src') {
+    return popped.remainingVisible;
   }
 
-  for (const line of previousLines) {
-    if (line === outgoingLine || !line.isConnected || typeof line.animate !== 'function') continue;
-    const previousRect = previousPositions.get(line);
-    const nextRect = line.getBoundingClientRect();
-    const offsetY = previousRect.top - nextRect.top;
-    if (Math.abs(offsetY) < 1) continue;
-    line.animate([
-      { transform: `translateY(${offsetY}px)` },
-      { transform: 'translateY(0)' }
-    ], {
-      duration: LINE_ADVANCE_DURATION_MS,
-      easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
-    });
+  const element = document.getElementById(`sub-${lane}`);
+  if (!element) return popped.remainingVisible;
+  const previousLines = Array.from(element.children);
+  if (previousLines.length === 0) {
+    rebuildSubtitleDOM(lane);
+    return popped.remainingVisible;
   }
 
-  if (outgoingClone && typeof outgoingClone.animate === 'function') {
-    const animation = outgoingClone.animate([
-      { opacity: 1, transform: 'translateY(0)' },
-      { opacity: 0, transform: 'translateY(-0.45em)' }
-    ], {
-      duration: LINE_ADVANCE_DURATION_MS,
-      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-      fill: 'forwards'
-    });
-    const removeClone = () => {
-      if (leavingDOMLine[lane] === outgoingClone) leavingDOMLine[lane] = null;
-      outgoingClone.remove();
-    };
-    animation.onfinish = removeClone;
-    animation.oncancel = removeClone;
+  const previousPositions = new Map(previousLines.map(line => [line, line.getBoundingClientRect()]));
+  previousLines.forEach(line => line.getAnimations?.().forEach(animation => animation.cancel()));
+  clearLeavingLine(lane);
+
+  const outgoingLine = previousLines[0];
+  const outgoingClone = createLeavingClone(lane, outgoingLine, previousPositions.get(outgoingLine));
+
+  if (popped.wasActiveLine) {
+    if (outgoingLine.classList.contains('sub-line-active')) {
+      outgoingLine.replaceChildren();
+      activeDOMLine[lane] = outgoingLine;
+    } else {
+      rebuildSubtitleDOM(lane, false);
+    }
   } else {
-    if (leavingDOMLine[lane] === outgoingClone) leavingDOMLine[lane] = null;
-    outgoingClone?.remove();
+    outgoingLine.remove();
+    const expectedChildren = Math.max(1, popped.remainingVisible + (displayState[lane].activeLine ? 0 : 1));
+    while (element.children.length > expectedChildren && element.firstElementChild !== activeDOMLine[lane]) {
+      element.firstElementChild.remove();
+    }
+    animateRemainingLines(previousLines, previousPositions, outgoingLine, PAUSE_FADE_DURATION_MS);
   }
+
+  animateLeavingClone(lane, outgoingClone, { durationMs: PAUSE_FADE_DURATION_MS, shiftY: '-0.55em' });
+  return popped.remainingVisible;
 }
 
 function appendWordToDisplayState(lane, word) {
@@ -550,7 +753,8 @@ function appendWordToDisplayState(lane, word) {
   active = active ? active + " " + word : word;
   displayState[lane].activeLine = active;
 
-  while (displayState[lane].lines.length > 10) {
+  const maxHistory = Math.max(30, getEffectiveVisibleLines(lane) + 8);
+  while (displayState[lane].lines.length > maxHistory) {
     displayState[lane].lines.shift();
   }
 
@@ -586,6 +790,7 @@ function resetLanePacing(lane) {
 function enqueueWords(lane, words) {
   if (words.length === 0) return;
   const now = performance.now();
+  markLaneActivity(lane, now);
   const wasEmpty = wordQueue[lane].length === 0;
   wordQueue[lane].push(...words.map(word => ({ word, queuedAt: now })));
 
@@ -602,9 +807,11 @@ function enqueueWords(lane, words) {
 function markQueueDrained(lane, now) {
   queueReadyAt[lane] = 0;
   lastQueueDrainedAt[lane] = now;
+  markLaneActivity(lane, performance.now());
 }
 
 function appendQueuedWord(lane, word) {
+  markLaneActivity(lane, performance.now());
   const breakReason = appendWordToDisplayState(lane, word);
   if (breakReason) {
     advanceSubtitleDOM(lane, word);
@@ -660,9 +867,49 @@ function tickLane(lane, now) {
   smoothTickDelay[lane] = easeTickDelay(smoothTickDelay[lane], targetDelay);
 }
 
+function tickPauseFade(lane) {
+  const config = getPauseFadeConfig(subtitlePauseFade);
+  if (!config) return;
+  const now = performance.now();
+  if (wordQueue[lane].length > 0) {
+    markLaneActivity(lane, now);
+    return;
+  }
+  const visibleNow = countVisibleLaneLines(displayState[lane], getEffectiveVisibleLines(lane));
+  if (visibleNow === 0) {
+    pauseFadeActive[lane] = false;
+    nextPauseFadeAt[lane] = 0;
+    return;
+  }
+  if (!lastLaneActivityAt[lane]) {
+    lastLaneActivityAt[lane] = now;
+    return;
+  }
+  if (!pauseFadeActive[lane]) {
+    if (now - lastLaneActivityAt[lane] < config.initialDelayMs) return;
+    pauseFadeActive[lane] = true;
+    const remaining = fadeOldestVisibleLine(lane);
+    if (remaining > 0) {
+      nextPauseFadeAt[lane] = now + getPauseFadeStepDelay(subtitlePauseFade, remaining);
+    } else {
+      resetLanePauseFade(lane);
+    }
+    return;
+  }
+  if (now < nextPauseFadeAt[lane]) return;
+  const remaining = fadeOldestVisibleLine(lane);
+  if (remaining > 0) {
+    nextPauseFadeAt[lane] = now + getPauseFadeStepDelay(subtitlePauseFade, remaining);
+  } else {
+    resetLanePauseFade(lane);
+  }
+}
+
 function rafLoop(timestamp) {
   tickLane('lang1', timestamp);
   tickLane('lang2', timestamp);
+  tickPauseFade('lang1');
+  tickPauseFade('lang2');
   requestAnimationFrame(rafLoop);
 }
 
@@ -681,6 +928,8 @@ function redrawSubtitleLane(lane, words, seq) {
     appendWordToDisplayState(lane, word);
   }
   rebuildSubtitleDOM(lane);
+  if (words.length > 0) markLaneActivity(lane, performance.now());
+  else resetLanePauseFade(lane);
 }
 
 // Shows a relay lane update. `addition` is the exact text Google sent for the
@@ -837,6 +1086,8 @@ function connect() {
             subtitleState.subtitleLineCount,
             subtitleState.subtitleTextSize,
             subtitleState.subtitleFont,
+            subtitleState.subtitleFullScreen,
+            subtitleState.subtitlePauseFade,
             false
           );
         }
@@ -853,6 +1104,12 @@ function connect() {
         subtitleState.subtitleLineCount = normalizeSubtitleLineCount(data.subtitleLineCount);
         subtitleState.subtitleTextSize = normalizeSubtitleTextSize(data.subtitleTextSize);
         subtitleState.subtitleFont = normalizeSubtitleFont(data.subtitleFont ?? subtitleState.subtitleFont);
+        subtitleState.subtitleFullScreen = normalizeSubtitleFullScreen(
+          data.subtitleFullScreen ?? subtitleState.subtitleFullScreen
+        );
+        subtitleState.subtitlePauseFade = normalizeSubtitlePauseFade(
+          data.subtitlePauseFade ?? subtitleState.subtitlePauseFade
+        );
         if (window.innerWidth > 700 || !hasLocalDisplayOverride) {
           if (window.innerWidth > 700) {
             hasLocalDisplayOverride = false;
@@ -866,6 +1123,8 @@ function connect() {
             subtitleState.subtitleLineCount,
             subtitleState.subtitleTextSize,
             subtitleState.subtitleFont,
+            subtitleState.subtitleFullScreen,
+            subtitleState.subtitlePauseFade,
             false
           );
         }
@@ -891,6 +1150,8 @@ function connect() {
         wordQueue.lang2 = [];
         resetLanePacing('lang1');
         resetLanePacing('lang2');
+        resetLanePauseFade('lang1');
+        resetLanePauseFade('lang2');
         activeDOMLine.lang1 = null;
         activeDOMLine.lang2 = null;
         clearLeavingLine('lang1');

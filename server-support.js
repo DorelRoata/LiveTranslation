@@ -5,7 +5,14 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { WebSocket, WebSocketServer } from 'ws';
 import { appendLaneText, applyRelaySnapshot, emptyLaneState, laneDisplayText, pieceToAppend } from './src/caption-stream.js';
-import { buildSystemSetup, normalizeSubtitleFont, normalizeSubtitleLineCount, normalizeSubtitleTextSize } from './src/system-setup.js';
+import {
+  buildSystemSetup,
+  normalizeSubtitleFont,
+  normalizeSubtitleFullScreen,
+  normalizeSubtitleLineCount,
+  normalizeSubtitlePauseFade,
+  normalizeSubtitleTextSize
+} from './src/system-setup.js';
 import { createMessageNotes } from './server-message-notes.js';
 
 const packageVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).version;
@@ -657,11 +664,19 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
           subtitleState.subtitleFont = normalizeSubtitleFont(
             data.subtitleFont ?? data.font ?? subtitleState.subtitleFont
           );
+          subtitleState.subtitleFullScreen = normalizeSubtitleFullScreen(
+            data.subtitleFullScreen ?? data.fullScreen ?? subtitleState.subtitleFullScreen
+          );
+          subtitleState.subtitlePauseFade = normalizeSubtitlePauseFade(
+            data.subtitlePauseFade ?? data.pauseFade ?? subtitleState.subtitlePauseFade
+          );
           broadcast(JSON.stringify({
             type: 'projector-display',
             subtitleLineCount: subtitleState.subtitleLineCount,
             subtitleTextSize: subtitleState.subtitleTextSize,
-            subtitleFont: subtitleState.subtitleFont
+            subtitleFont: subtitleState.subtitleFont,
+            subtitleFullScreen: subtitleState.subtitleFullScreen,
+            subtitlePauseFade: subtitleState.subtitlePauseFade
           }), ws);
         } else if (data.type === 'source-append') {
           // The preacher's own words, for Bible references and message notes.

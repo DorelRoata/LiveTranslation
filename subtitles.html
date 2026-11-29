@@ -18,7 +18,7 @@
       color: #ffffff;
       font-family: var(--subtitle-font-family);
       margin: 0;
-      padding: 0 clamp(0.75rem, 3vw, 3rem);
+      padding: 0 clamp(0.5rem, 1.4vw, 1.5rem);
       display: flex;
       flex-direction: column;
       height: 100vh;
@@ -105,7 +105,7 @@
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding: 0.5rem 2.5rem;
+      padding: 0.5rem clamp(0.5rem, 1.2vw, 1.25rem);
       box-sizing: border-box;
       border-radius: 16px;
       background: rgba(255, 255, 255, 0.01);
@@ -165,6 +165,40 @@
     body.single-language-layout:not(.obs-mode)[data-subtitle-lines="5"]:has(#message-panel:not([hidden])) .section {
       flex: 0 0 48%;
     }
+    /* Full-Screen Translation Mode: expands to fill the screen whenever no
+       Bible verse or message notes panel is shown, yielding cleanly back to
+       split layout as soon as a verse appears. Excluded from OBS mode. */
+    body.single-language-layout[data-subtitle-fullscreen="true"]:not(.obs-mode):not(:has(#message-panel:not([hidden]))),
+    body.single-language-layout[data-subtitle-fullscreen="true"]:not(.obs-mode):not(:has(#message-panel:not([hidden]))) .section {
+      --subtitle-budget-vh: 90vh;
+      --subtitle-max-by-lines: 90vh;
+    }
+    body.single-language-layout[data-subtitle-fullscreen="true"]:not(.obs-mode):not(:has(#message-panel:not([hidden]))) .section {
+      flex: 1 1 100%;
+      justify-content: flex-start;
+    }
+    body.single-language-layout[data-subtitle-fullscreen="true"]:not(.obs-mode):not(:has(#message-panel:not([hidden]))) .text {
+      flex: 1 1 auto;
+      height: 100%;
+      justify-content: flex-start;
+      padding-top: clamp(1rem, 2.5vh, 2rem);
+      padding-bottom: var(--subtitle-bottom-safe);
+    }
+    body.single-language-layout[data-subtitle-fullscreen="true"]:not(.obs-mode):not(:has(#message-panel:not([hidden]))) .src-window {
+      max-height: 100%;
+      height: 100%;
+    }
+    body:not(.single-language-layout)[data-subtitle-fullscreen="true"]:not(.obs-mode) .section:not(:has(.verse-float:not([hidden]))) {
+      --subtitle-budget-vh: 44vh;
+      --subtitle-max-by-lines: 44vh;
+    }
+    body:not(.single-language-layout)[data-subtitle-fullscreen="true"]:not(.obs-mode) .section:not(:has(.verse-float:not([hidden]))) .text {
+      flex: 1 1 auto;
+      height: 100%;
+      justify-content: flex-start;
+      padding-top: clamp(0.6rem, 1.6vh, 1.25rem);
+      padding-bottom: clamp(0.5rem, 1.4vh, 1rem);
+    }
     body:not(.single-language-layout) .section:has(.verse-float:not([hidden])) {
       --subtitle-budget-vh: 23vh;
     }
@@ -219,6 +253,28 @@
     body[data-subtitle-size="2xl"] .text {
       padding-left: 1%;
       padding-right: 1%;
+    }
+    @media (min-width: 701px) {
+      body[data-subtitle-fullscreen="true"]:not(.obs-mode)[data-subtitle-size="sm"] .text {
+        padding-left: 5%;
+        padding-right: 5%;
+      }
+      body[data-subtitle-fullscreen="true"]:not(.obs-mode)[data-subtitle-size="md"] .text {
+        padding-left: 4%;
+        padding-right: 4%;
+      }
+      body[data-subtitle-fullscreen="true"]:not(.obs-mode)[data-subtitle-size="lg"] .text {
+        padding-left: 2.5%;
+        padding-right: 2.5%;
+      }
+      body[data-subtitle-fullscreen="true"]:not(.obs-mode)[data-subtitle-size="xl"] .text {
+        padding-left: 1.5%;
+        padding-right: 1.5%;
+      }
+      body[data-subtitle-fullscreen="true"]:not(.obs-mode)[data-subtitle-size="2xl"] .text {
+        padding-left: 1%;
+        padding-right: 1%;
+      }
     }
     .sub-line,
     .sub-line-active {
@@ -399,7 +455,7 @@
       align-items: start;
       align-content: start;
       gap: clamp(0.65rem, 1.5vh, 1.15rem);
-      padding: clamp(0.85rem, 2.2vh, 1.75rem) clamp(0.5rem, 4vw, 4.5rem) max(0.85rem, env(safe-area-inset-bottom));
+      padding: clamp(0.85rem, 2.2vh, 1.75rem) clamp(0.4rem, 1vw, 1rem) max(0.85rem, env(safe-area-inset-bottom));
       box-sizing: border-box;
       overflow: hidden;
       color: #e4ecef;
@@ -442,8 +498,9 @@
     }
     .mp-scripture {
       min-width: 0;
-      width: min(100%, 92rem);
-      justify-self: center;
+      width: 100%;
+      max-width: none;
+      justify-self: stretch;
       font-size: calc(var(--bible-text-size) * var(--bible-scale, 1));
     }
     .message-panel[data-columns="both"] .mp-scripture {
@@ -451,11 +508,11 @@
       border-top: 1px solid rgba(255, 255, 255, 0.14);
     }
     .message-panel[data-columns="scripture"] {
-      justify-items: center;
+      justify-items: stretch;
       align-content: start;
     }
     body.qr-on .message-panel {
-      padding-right: calc(148px + 3rem);
+      padding-right: calc(148px + 2.5rem);
     }
     .mp-title {
       margin: 0 0 0.25em;
@@ -648,8 +705,9 @@
       --scripture: #ffd166;
       order: -1;
       flex: 0 0 auto;
-      align-self: center;
-      width: min(92%, 86rem);
+      align-self: stretch;
+      width: 100%;
+      max-width: none;
       margin: 0.1rem 0 0.3rem;
       box-sizing: border-box;
       padding: 0.45em 1em 0.5em;
@@ -878,7 +936,7 @@
       }
       .verse-float {
         --bible-float-size: clamp(0.9rem, 3.9vw, 1.12rem);
-        width: calc(100% - 0.5rem);
+        width: 100%;
       }
       .recap-card {
         grid-auto-flow: row;
@@ -947,7 +1005,7 @@
     }
   </style>
 </head>
-<body data-subtitle-size="lg" data-subtitle-lines="3" data-subtitle-font="outfit">
+<body data-subtitle-size="lg" data-subtitle-lines="3" data-subtitle-font="outfit" data-subtitle-fullscreen="false" data-subtitle-fade="off">
   <div class="status-dot" id="status-indicator" role="status" aria-label="Connecting to host" title="Connecting to Host..."></div>
 
   <!-- Floating Navigation Controls -->
@@ -982,6 +1040,14 @@
         <option value="sans">Clean Sans</option>
         <option value="serif">Serif</option>
       </select>
+      <button class="control-btn" id="btn-fullscreen-toggle" type="button" aria-pressed="false" title="Fill the full screen with translation when no Bible verse is showing">Full Off</button>
+      <span class="control-sublabel">Fade</span>
+      <select class="control-select" id="subtitle-fade-select" aria-label="Fade subtitle lines upward when speaker pauses">
+        <option value="off" selected>Off</option>
+        <option value="fast">6s</option>
+        <option value="normal">10s</option>
+        <option value="slow">15s</option>
+      </select>
     </div>
     <div style="width: 1px; height: 1.5rem; background: rgba(255,255,255,0.1);"></div>
     <div class="control-group">
@@ -1005,7 +1071,7 @@
       <button class="control-btn active" id="btn-verses-toggle" type="button" aria-pressed="true">Bible On</button>
     </div>
     <div style="width: 1px; height: 1.5rem; background: rgba(255,255,255,0.1);"></div>
-    <span style="font-size: 0.65rem; color: rgba(255,255,255,0.3); font-weight: 500; font-family: monospace;">v1.5.9</span>
+    <span style="font-size: 0.65rem; color: rgba(255,255,255,0.3); font-weight: 500; font-family: monospace;">v1.5.10</span>
   </div>
 
   <div class="container" id="subtitles-container">

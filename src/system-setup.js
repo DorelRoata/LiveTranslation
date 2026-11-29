@@ -1,5 +1,12 @@
 import { normalizeObsLanguage } from './obs-language.js';
 import { normalizePacingMode } from './subtitle-pacing.js';
+import {
+  SUBTITLE_PAUSE_FADES,
+  normalizeSubtitleFullScreen,
+  normalizeSubtitlePauseFade
+} from './subtitle-fade.js';
+
+export { SUBTITLE_PAUSE_FADES, normalizeSubtitleFullScreen, normalizeSubtitlePauseFade };
 
 export const LANGUAGE_NAMES = Object.freeze({
   en: 'English',
@@ -66,6 +73,8 @@ export function buildSystemSetup(input = {}) {
     subtitleLineCount: normalizeSubtitleLineCount(input.subtitleLineCount),
     subtitleTextSize: normalizeSubtitleTextSize(input.subtitleTextSize),
     subtitleFont: normalizeSubtitleFont(input.subtitleFont),
+    subtitleFullScreen: normalizeSubtitleFullScreen(input.subtitleFullScreen),
+    subtitlePauseFade: normalizeSubtitlePauseFade(input.subtitlePauseFade),
     isDual,
     obsLanguage: normalizeObsLanguage(input.obsLanguage)
   };

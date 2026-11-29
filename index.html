@@ -295,8 +295,21 @@
                         <option value="serif">Classic Serif (Georgia)</option>
                       </select>
                     </div>
+                    <div class="segmented-group" role="group" aria-label="Projector full-screen translation">
+                      <span class="segmented-label">Full Screen</span>
+                      <button type="button" class="segmented-btn" id="projector-fullscreen-btn" aria-pressed="false" title="Fill the full screen with translation when no Bible verse is shown">Off</button>
+                    </div>
+                    <div class="segmented-group projector-font-picker">
+                      <label class="segmented-label" for="projector-fade-select">Pause Fade</label>
+                      <select id="projector-fade-select" class="projector-font-select" aria-label="Fade subtitle lines upward when speaker pauses">
+                        <option value="off" selected>Off</option>
+                        <option value="fast">6s</option>
+                        <option value="normal">10s</option>
+                        <option value="slow">15s</option>
+                      </select>
+                    </div>
                   </div>
-                  <small class="helper-text">Updates projectors and OBS live. Use <strong>XL–2XL</strong> with <strong>4–5 lines</strong> for long sanctuaries.</small>
+                  <small class="helper-text">Updates projectors and OBS live. Turn on <strong>Full Screen</strong> to fill the screen when no Bible verse is showing, and <strong>Pause Fade</strong> to gently fade lines up when speaking stops.</small>
                 </div>
 
                 <div class="input-group">
@@ -661,7 +674,7 @@
       </main>
 
       <footer class="app-footer">
-        <p>Live Translate v1.5.9 <span aria-hidden="true">·</span> Google Gemini Live Translate</p>
+        <p>Live Translate v1.5.10 <span aria-hidden="true">·</span> Google Gemini Live Translate</p>
       </footer>
     </div>
 

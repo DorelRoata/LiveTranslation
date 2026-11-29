@@ -2,6 +2,15 @@
 
 This file is the operator-facing record of Live Translate releases: what changed, and why. Newest first.
 
+## v1.5.10 — Selectable Full-Screen translation, Pause Fade upward clearing, and side-to-side Bible verses
+
+**Why:** Operators requested an optional Full-Screen translation layout that uses the whole screen when no Bible verse is shown (and automatically yields when a verse appears), a way to gently fade subtitle lines upward when the speaker pauses instead of leaving text frozen on screen, and wider side-to-side Bible verse cards that use the full projection width.
+
+**What changed:**
+- **Selectable Full-Screen translation mode (Off by default).** Added a **Full Screen** toggle in both the dashboard **Projector Display** controls and the projector floating control bar (synced live via `projector-display`). When enabled and no Bible verse or notes panel is showing, translation expands to fill the screen height at the selected `S–2XL` text size with dynamically computed line capacity—and smoothly yields back to split layout whenever a Bible verse appears (OBS overlay mode remains unaffected).
+- **Selectable Pause Fade upward clearing (Off by default).** Added a **Pause Fade** selector (`Off`, `6s`, `10s`, `15s`) synced between dashboard and projector. Once speaking pauses for the selected delay, lines progressively fade and glide upward one by one until the screen rests cleanly blank (including in `Original` and OBS views), canceling immediately when speech resumes without redrawing old faded text.
+- **Side-to-side Bible references & verses.** Removed the `92rem` / `86rem` width caps and tightened horizontal padding on `.mp-scripture`, `.message-panel`, and dual-language `.verse-float` so scripture references, verses, timer bars, and verse chips span cleanly across the full projector width while preserving bottom-right QR clearance and mobile scrolling.
+
 ## v1.5.9 — Multi-verse and short-verse reading-follow, spacing, and chip-highlight fixes
 
 **Why:** Short 2–4 word Bible verses (such as *1 Thessalonians 5:16–20* or *John 11:35*) had fewer than 3 word trigrams so live reading-follow skipped them, multi-verse cards had uneven line spacing around superscript verse numbers and ran the upcoming reading-follow verse onto the same line, short multi-verse ranges were cut off at 6 verses before reaching the character limit, and the active "Verses read" chip did not stay highlighted while following a live reading range.

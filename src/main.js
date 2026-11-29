@@ -13,7 +13,9 @@ import {
   countWords,
   getLanguageName,
   normalizeSubtitleFont,
+  normalizeSubtitleFullScreen,
   normalizeSubtitleLineCount,
+  normalizeSubtitlePauseFade,
   normalizeSubtitleTextSize
 } from './system-setup.js';
 import { appendLaneText, emptyLaneState, endsSentence, pieceToAppend } from './caption-stream.js';
@@ -46,7 +48,7 @@ const ROTATION_QUIET_MS = 1500;
 const ROTATION_DRAIN_MAX_MS = 8000;
 const TRANSCRIPT_BUBBLE_MAX_CHARS = 320;
 const OPERATOR_SETTINGS_KEY = 'live_translate_operator_settings_v1';
-const APP_VERSION = '1.5.9';
+const APP_VERSION = '1.5.10';
 const SONG_DETECTOR_WASM_ROOT = '/mediapipe/wasm';
 const SONG_DETECTOR_MODEL_URL = '/mediapipe/models/yamnet.tflite';
 const LEGACY_DEFAULT_SYSTEM_INSTRUCTION = 'You are a professional church sermon interpreter. The speaker is preaching in Romanian. Translate their sermon accurately, maintain a respectful and formal religious/church tone, and translate into the target language.';
@@ -68,6 +70,8 @@ const DEFAULT_OPERATOR_SETTINGS = Object.freeze({
   subtitleLineCount: 3,
   subtitleTextSize: 'lg',
   subtitleFont: 'outfit',
+  subtitleFullScreen: false,
+  subtitlePauseFade: 'off',
   ignoreSongs: false,
   transcriptFontSize: 'md'
 });
@@ -285,14 +289,18 @@ function updateSetupSummaryPill() {
     : lang1Label;
   const activeSize = normalizeSubtitleTextSize(document.querySelector('.projector-size-btn.active')?.dataset.size);
   const activeLines = normalizeSubtitleLineCount(document.querySelector('.projector-lines-btn.active')?.dataset.lines);
+  const isFullScreen = normalizeSubtitleFullScreen(document.getElementById('projector-fullscreen-btn')?.getAttribute('aria-pressed'));
   const sizeLabel = TEXT_SIZE_LABELS[activeSize] || activeSize.toUpperCase();
-  pill.textContent = `${sourceLabel} → ${targetsLabel} · Projector ${sizeLabel} · ${activeLines} lines`;
+  const linesLabel = isFullScreen ? 'Full Screen' : `${activeLines} lines`;
+  pill.textContent = `${sourceLabel} → ${targetsLabel} · Projector ${sizeLabel} · ${linesLabel}`;
 }
 
-function setProjectorDisplayControls(lineCount, textSize, font) {
+function setProjectorDisplayControls(lineCount, textSize, font, fullScreen = false, pauseFade = 'off') {
   const safeLines = normalizeSubtitleLineCount(lineCount);
   const safeSize = normalizeSubtitleTextSize(textSize);
   const safeFont = normalizeSubtitleFont(font);
+  const safeFullScreen = normalizeSubtitleFullScreen(fullScreen);
+  const safePauseFade = normalizeSubtitlePauseFade(pauseFade);
   document.querySelectorAll('.projector-lines-btn').forEach(btn => {
     const isActive = Number(btn.dataset.lines) === safeLines;
     btn.classList.toggle('active', isActive);
@@ -305,8 +313,22 @@ function setProjectorDisplayControls(lineCount, textSize, font) {
   });
   const fontSelect = document.getElementById('projector-font-select');
   if (fontSelect) fontSelect.value = safeFont;
+  const fullScreenBtn = document.getElementById('projector-fullscreen-btn');
+  if (fullScreenBtn) {
+    fullScreenBtn.classList.toggle('active', safeFullScreen);
+    fullScreenBtn.setAttribute('aria-pressed', String(safeFullScreen));
+    fullScreenBtn.textContent = safeFullScreen ? 'On' : 'Off';
+  }
+  const fadeSelect = document.getElementById('projector-fade-select');
+  if (fadeSelect) fadeSelect.value = safePauseFade;
   updateSetupSummaryPill();
-  return { subtitleLineCount: safeLines, subtitleTextSize: safeSize, subtitleFont: safeFont };
+  return {
+    subtitleLineCount: safeLines,
+    subtitleTextSize: safeSize,
+    subtitleFont: safeFont,
+    subtitleFullScreen: safeFullScreen,
+    subtitlePauseFade: safePauseFade
+  };
 }
 
 function applyOperatorSettings(settings) {
@@ -332,7 +354,13 @@ function applyOperatorSettings(settings) {
   const volume = Number(settings.localVolume);
   hostVolumeSlider.value = String(Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : DEFAULT_OPERATOR_SETTINGS.localVolume);
   setSelectValue(subtitlePacingSelect, settings.subtitlePacing, DEFAULT_OPERATOR_SETTINGS.subtitlePacing);
-  setProjectorDisplayControls(settings.subtitleLineCount, settings.subtitleTextSize, settings.subtitleFont);
+  setProjectorDisplayControls(
+    settings.subtitleLineCount,
+    settings.subtitleTextSize,
+    settings.subtitleFont,
+    settings.subtitleFullScreen,
+    settings.subtitlePauseFade
+  );
   ignoreSongsToggle.checked = typeof settings.ignoreSongs === 'boolean'
     ? settings.ignoreSongs
     : DEFAULT_OPERATOR_SETTINGS.ignoreSongs;
@@ -361,6 +389,8 @@ function getOperatorSettings() {
     subtitleLineCount: normalizeSubtitleLineCount(document.querySelector('.projector-lines-btn.active')?.dataset.lines),
     subtitleTextSize: normalizeSubtitleTextSize(document.querySelector('.projector-size-btn.active')?.dataset.size),
     subtitleFont: normalizeSubtitleFont(document.getElementById('projector-font-select')?.value),
+    subtitleFullScreen: normalizeSubtitleFullScreen(document.getElementById('projector-fullscreen-btn')?.getAttribute('aria-pressed')),
+    subtitlePauseFade: normalizeSubtitlePauseFade(document.getElementById('projector-fade-select')?.value),
     ignoreSongs: ignoreSongsToggle.checked,
     transcriptFontSize: activeFontButton?.dataset.size || DEFAULT_OPERATOR_SETTINGS.transcriptFontSize
   };
@@ -589,7 +619,9 @@ resetSettingsBtn.addEventListener('click', () => {
     type: 'projector-display',
     subtitleLineCount: DEFAULT_OPERATOR_SETTINGS.subtitleLineCount,
     subtitleTextSize: DEFAULT_OPERATOR_SETTINGS.subtitleTextSize,
-    subtitleFont: DEFAULT_OPERATOR_SETTINGS.subtitleFont
+    subtitleFont: DEFAULT_OPERATOR_SETTINGS.subtitleFont,
+    subtitleFullScreen: DEFAULT_OPERATOR_SETTINGS.subtitleFullScreen,
+    subtitlePauseFade: DEFAULT_OPERATOR_SETTINGS.subtitlePauseFade
   });
   setDiagnostic('Operator settings restored to defaults. Play on this Mac, target-language repeat, and automatic song filtering are off.', 'good');
 });
@@ -1716,36 +1748,58 @@ function initFontSizePicker() {
 
 function initProjectorDisplayControls() {
   const fontSelect = document.getElementById('projector-font-select');
-  const applyAndBroadcast = (lines, size, font) => {
-    const next = setProjectorDisplayControls(lines, size, font);
+  const fullScreenBtn = document.getElementById('projector-fullscreen-btn');
+  const fadeSelect = document.getElementById('projector-fade-select');
+  const currentControls = () => ({
+    lines: document.querySelector('.projector-lines-btn.active')?.dataset.lines,
+    size: document.querySelector('.projector-size-btn.active')?.dataset.size,
+    font: fontSelect?.value,
+    fullScreen: normalizeSubtitleFullScreen(fullScreenBtn?.getAttribute('aria-pressed')),
+    pauseFade: fadeSelect?.value
+  });
+  const applyAndBroadcast = (overrides = {}) => {
+    const merged = { ...currentControls(), ...overrides };
+    const next = setProjectorDisplayControls(
+      merged.lines,
+      merged.size,
+      merged.font,
+      merged.fullScreen,
+      merged.pauseFade
+    );
     saveOperatorSettings();
     syncLocalSubtitlesSetup();
     sendToRelay({
       type: 'projector-display',
       subtitleLineCount: next.subtitleLineCount,
       subtitleTextSize: next.subtitleTextSize,
-      subtitleFont: next.subtitleFont
+      subtitleFont: next.subtitleFont,
+      subtitleFullScreen: next.subtitleFullScreen,
+      subtitlePauseFade: next.subtitlePauseFade
     });
   };
 
   document.querySelectorAll('.projector-size-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const currentLines = document.querySelector('.projector-lines-btn.active')?.dataset.lines;
-      applyAndBroadcast(currentLines, btn.dataset.size, fontSelect?.value);
+      applyAndBroadcast({ size: btn.dataset.size });
     });
   });
 
   document.querySelectorAll('.projector-lines-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const currentSize = document.querySelector('.projector-size-btn.active')?.dataset.size;
-      applyAndBroadcast(btn.dataset.lines, currentSize, fontSelect?.value);
+      applyAndBroadcast({ lines: btn.dataset.lines });
     });
   });
 
   fontSelect?.addEventListener('change', () => {
-    const currentLines = document.querySelector('.projector-lines-btn.active')?.dataset.lines;
-    const currentSize = document.querySelector('.projector-size-btn.active')?.dataset.size;
-    applyAndBroadcast(currentLines, currentSize, fontSelect.value);
+    applyAndBroadcast({ font: fontSelect.value });
+  });
+
+  fullScreenBtn?.addEventListener('click', () => {
+    applyAndBroadcast({ fullScreen: !currentControls().fullScreen });
+  });
+
+  fadeSelect?.addEventListener('change', () => {
+    applyAndBroadcast({ pauseFade: fadeSelect.value });
   });
 }
 
@@ -2542,7 +2596,13 @@ function initLocalSubtitlesWS() {
       } else if (data.type === 'notes-error') {
         notesConsole.showError(data.error);
       } else if (data.type === 'projector-display') {
-        setProjectorDisplayControls(data.subtitleLineCount, data.subtitleTextSize, data.subtitleFont);
+        setProjectorDisplayControls(
+          data.subtitleLineCount,
+          data.subtitleTextSize,
+          data.subtitleFont,
+          data.subtitleFullScreen,
+          data.subtitlePauseFade
+        );
         saveOperatorSettings();
       } else if (data.type === 'sync') {
         if (data.messageNotes) notesConsole.update(data.messageNotes);
@@ -2642,7 +2702,9 @@ function syncLocalSubtitlesSetup() {
     obsLanguage: obsLanguageSelect.value,
     subtitleLineCount: document.querySelector('.projector-lines-btn.active')?.dataset.lines,
     subtitleTextSize: document.querySelector('.projector-size-btn.active')?.dataset.size,
-    subtitleFont: document.getElementById('projector-font-select')?.value
+    subtitleFont: document.getElementById('projector-font-select')?.value,
+    subtitleFullScreen: normalizeSubtitleFullScreen(document.getElementById('projector-fullscreen-btn')?.getAttribute('aria-pressed')),
+    subtitlePauseFade: document.getElementById('projector-fade-select')?.value
   });
   localSubtitlesWS.send(JSON.stringify({
     type: 'setup',

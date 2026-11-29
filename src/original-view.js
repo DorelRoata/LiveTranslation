@@ -5,7 +5,10 @@
 // used or changed here. The relay sends these words only while a screen
 // shows them.
 
-const KEEP_CHARS = 700;
+import { getPauseFadeConfig, normalizeSubtitlePauseFade } from './subtitle-fade.js';
+
+const KEEP_CHARS = 1400;
+const ORIGINAL_FADE_DURATION_MS = 450;
 
 // The language's own name for the layout button.
 const NATIVE_NAMES = {
@@ -21,6 +24,57 @@ export function createOriginalView({ section, element, send }) {
   let enabled = false;
   let seq = 0;
   let text = '';
+  let pauseFadeMode = 'off';
+  let fadeTimer = 0;
+  let activeAnimation = null;
+  const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : { matches: false };
+
+  function cancelFade() {
+    clearTimeout(fadeTimer);
+    fadeTimer = 0;
+    if (activeAnimation) {
+      activeAnimation.cancel();
+      activeAnimation = null;
+    }
+    element.style.opacity = '';
+    element.style.transform = '';
+  }
+
+  function scheduleFade() {
+    clearTimeout(fadeTimer);
+    fadeTimer = 0;
+    const config = getPauseFadeConfig(pauseFadeMode);
+    if (!enabled || !config || !text) return;
+    fadeTimer = setTimeout(() => {
+      fadeTimer = 0;
+      if (!enabled || !text) return;
+      const finishClear = () => {
+        activeAnimation = null;
+        text = '';
+        element.replaceChildren();
+        element.style.opacity = '';
+        element.style.transform = '';
+      };
+      if (reducedMotion.matches || typeof element.animate !== 'function') {
+        finishClear();
+        return;
+      }
+      activeAnimation = element.animate([
+        { opacity: 1, transform: 'translateY(0)' },
+        { opacity: 0, transform: 'translateY(-0.5em)' }
+      ], {
+        duration: ORIGINAL_FADE_DURATION_MS,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'forwards'
+      });
+      activeAnimation.onfinish = finishClear;
+      activeAnimation.oncancel = () => {
+        activeAnimation = null;
+      };
+    }, config.initialDelayMs);
+  }
 
   function trimmed(value) {
     if (value.length <= KEEP_CHARS) return value;
@@ -30,10 +84,13 @@ export function createOriginalView({ section, element, send }) {
   }
 
   function redraw() {
+    cancelFade();
     element.replaceChildren(document.createTextNode(text));
+    scheduleFade();
   }
 
   function appendPiece(piece) {
+    cancelFade();
     text = trimmed(text + piece);
     // Drop text that has scrolled far out of view, then show the new words.
     if (element.textContent.length > KEEP_CHARS * 1.5) redraw();
@@ -42,6 +99,7 @@ export function createOriginalView({ section, element, send }) {
       span.className = 'sub-word';
       span.textContent = piece;
       element.append(span);
+      scheduleFade();
     }
   }
 
@@ -52,10 +110,20 @@ export function createOriginalView({ section, element, send }) {
       section.hidden = !on;
       send({ type: 'source-subscribe', on });
       if (!on) {
+        cancelFade();
         seq = 0;
         text = '';
         element.replaceChildren();
+      } else {
+        scheduleFade();
       }
+    },
+    setPauseFade(mode) {
+      const next = normalizeSubtitlePauseFade(mode);
+      if (next === pauseFadeMode) return;
+      pauseFadeMode = next;
+      cancelFade();
+      scheduleFade();
     },
     // After the screen reconnects to the host.
     resubscribe() {
@@ -75,6 +143,7 @@ export function createOriginalView({ section, element, send }) {
       redraw();
     },
     clear() {
+      cancelFade();
       seq = 0;
       text = '';
       element.replaceChildren();
