@@ -2,6 +2,15 @@
 
 This file is the operator-facing record of Live Translate releases: what changed, and why. Newest first.
 
+## v1.5.7 — High-contrast sanctuary projector Bible typography and tighter vertical spacing
+
+**Why:** On bright sanctuary projectors washed out by ambient daylight, regular-weight Georgia serif Bible text looked faint and small compared to the bold subtitles above it, the dimmed preview next verse (`42%` opacity) nearly disappeared during live reading-follow, and centering scripture inside the lower half left a large blank gap between subtitles and the verse card.
+
+**What changed:**
+- **Projector-matched bold Bible typography.** Switched `.mp-verse-text`, `.vf-text`, and `.verse-num` to inherit the selected projector font (`var(--subtitle-font-family)`) with bold `700` weight and pure `#ffffff` text so scripture stays crisp alongside Arial, Outfit, Hyperlegible, Condensed, Clean Sans, or Serif subtitles.
+- **Bright-room sanctuary contrast & readable reading-follow preview.** Raised `.verse-next` visibility from `0.42` to `0.78` (`#dce4ea`), brightened the gold accent (`#ffd166`) and left bar (`4px`), boosted Bible version badge contrast (`#d5e0e6`), and strengthened timer/divider contrast for both primary and spoken-language verses.
+- **Larger Bible base size & tighter vertical sightlines.** Increased base scripture size (`clamp(1.4rem, min(2.35vw, 4.15vh), 3.25rem)` for single-language and `clamp(1.1rem, min(1.9vw, 3.3vh), 2.5rem)` for dual-language) and aligned single-language scripture directly under the subtitle region with tighter per-line-count section sizing so verses sit high and clear above the pulpit and piano.
+
 ## v1.5.6 — Dual-language Bible sizing fix, Arial font, and expanded S–2XL text range
 
 **Why:** On dual-language (`Both`) projector and phone screens, changing the **Bible text** size on the dashboard did not resize the floating verse cards because `.verse-float` overrode `--bible-scale`; operators also asked for a true **Arial** subtitle font option and a wider **S–2XL** text range for both smaller monitors/phones and very large sanctuary screens.

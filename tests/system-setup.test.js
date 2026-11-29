@@ -101,4 +101,13 @@ test('dashboard and projector markup/CSS wire S-2XL text range, Arial font, and 
   assert.match(indexHtml, /<option value="arial">Arial<\/option>/);
   assert.match(subtitlesHtml, /<option value="arial">Arial<\/option>/);
   assert.match(subtitlesHtml, /body\[data-subtitle-font="arial"\]\s*\{[^}]*Arial/);
+
+  // Sanctuary projector readability: bold selected projector font + readable dimmed next verse.
+  const verseTextBlock = subtitlesHtml.match(/\.mp-verse-text,\s*\.vf-text\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(verseTextBlock, /font-family:\s*var\(--subtitle-font-family\)/);
+  assert.match(verseTextBlock, /font-weight:\s*700/);
+  assert.match(verseTextBlock, /color:\s*#ffffff/i);
+
+  const verseNextOpacity = Number(subtitlesHtml.match(/\.verse-next\s*\{[^}]*opacity:\s*([0-9.]+)/)?.[1]);
+  assert.ok(verseNextOpacity >= 0.7, `.verse-next opacity (${verseNextOpacity}) must stay readable on bright projectors`);
 });
