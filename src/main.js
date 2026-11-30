@@ -24,6 +24,7 @@ import { applyBiblicalGlossary } from './glossary.js';
 import { DEFAULT_NOTES_SETTINGS } from './message-notes.js';
 import { createNotesConsole } from './notes-console.js';
 import { createTranscriptsPanel } from './transcripts-panel.js';
+import { createParaphraseConsole } from './paraphrase-console.js';
 import {
   AudioDeliveryMonitor,
   decodePcm16Base64,
@@ -49,7 +50,7 @@ const ROTATION_QUIET_MS = 1500;
 const ROTATION_DRAIN_MAX_MS = 8000;
 const TRANSCRIPT_BUBBLE_MAX_CHARS = 320;
 const OPERATOR_SETTINGS_KEY = 'live_translate_operator_settings_v1';
-const APP_VERSION = '1.5.11';
+const APP_VERSION = '1.6.0';
 const SONG_DETECTOR_WASM_ROOT = '/mediapipe/wasm';
 const SONG_DETECTOR_MODEL_URL = '/mediapipe/models/yamnet.tflite';
 const LEGACY_DEFAULT_SYSTEM_INSTRUCTION = 'You are a professional church sermon interpreter. The speaker is preaching in Romanian. Translate their sermon accurately, maintain a respectful and formal religious/church tone, and translate into the target language.';
@@ -137,6 +138,8 @@ const subtitleState = {
   lang1: emptyLaneState(),
   lang2: emptyLaneState()
 };
+const rawOutputTail = { lang1: '', lang2: '' };
+let paraphraseConsole = null;
 
 // Audio Visualizer buffers (last 512 samples)
 const micBuffer = new Float32Array(512);
@@ -293,7 +296,9 @@ function updateSetupSummaryPill() {
   const isFullScreen = normalizeSubtitleFullScreen(document.getElementById('projector-fullscreen-btn')?.getAttribute('aria-pressed'));
   const sizeLabel = TEXT_SIZE_LABELS[activeSize] || activeSize.toUpperCase();
   const linesLabel = isFullScreen ? 'Full Screen' : `${activeLines} lines`;
-  pill.textContent = `${sourceLabel} → ${targetsLabel} · Projector ${sizeLabel} · ${linesLabel}`;
+  const paraphraseTag = paraphraseConsole?.summaryTag?.() || '';
+  const suffix = paraphraseTag ? ` · ${paraphraseTag}` : '';
+  pill.textContent = `${sourceLabel} → ${targetsLabel} · Projector ${sizeLabel} · ${linesLabel}${suffix}`;
 }
 
 function setProjectorDisplayControls(lineCount, textSize, font, fullScreen = false, pauseFade = 'off') {
@@ -617,6 +622,7 @@ resetSettingsBtn.addEventListener('click', () => {
   syncSongDetectorPreference();
   sendToRelay({ type: 'notes-settings', settings: DEFAULT_NOTES_SETTINGS });
   if (!isRemoteOperator()) sendToRelay({ type: 'transcript-settings', settings: { enabled: false } });
+  paraphraseConsole?.reset();
   sendToRelay({
     type: 'projector-display',
     subtitleLineCount: DEFAULT_OPERATOR_SETTINGS.subtitleLineCount,
@@ -625,7 +631,7 @@ resetSettingsBtn.addEventListener('click', () => {
     subtitleFullScreen: DEFAULT_OPERATOR_SETTINGS.subtitleFullScreen,
     subtitlePauseFade: DEFAULT_OPERATOR_SETTINGS.subtitlePauseFade
   });
-  setDiagnostic('Operator settings restored to defaults. Play on this Mac, target-language repeat, and automatic song filtering are off.', 'good');
+  setDiagnostic('Operator settings restored to defaults. Play on this Mac, paraphrasing, target-language repeat, and automatic song filtering are off.', 'good');
 });
 
 // Toggle API Key Visibility
@@ -741,6 +747,8 @@ clearProjectorBtn?.addEventListener("click", () => {
   // Clear local subtitle state
   subtitleState.lang1 = emptyLaneState();
   subtitleState.lang2 = emptyLaneState();
+  rawOutputTail.lang1 = '';
+  rawOutputTail.lang2 = '';
 
   // Broadcast clear command
   if (isSocketOpen(localSubtitlesWS)) {
@@ -1034,6 +1042,7 @@ async function copyDiagnostics() {
     `Automatic song filter: ${ignoreSongsToggle.checked ? songFilterStatus.textContent : 'Off'}`,
     `Message notes: ${notesConsole.describe()}`,
     `Local transcripts: ${transcriptsPanel.describe()}`,
+    `Paraphrasing: ${paraphraseConsole ? paraphraseConsole.describe() : 'off'}`,
     ...statusLines,
     ...audioLossSummary(),
     proxyLine,
@@ -1900,20 +1909,29 @@ function openSubtitleWindow() {
 }
 
 // Adds one translated piece from Google to the screens, exactly as Google sent
-// it. `session` marks the first piece of a new or resumed Gemini session.
+// it (or hands it to the relay paraphraser when paraphrasing is turned on).
+// `session` marks the first piece of a new or resumed Gemini session.
 function deliverOutputPiece(channelId, text, session = {}) {
   const lane = `lang${channelId}`;
-  const addition = pieceToAppend(subtitleState[lane].text, text, session);
+  const addition = pieceToAppend(rawOutputTail[lane] || subtitleState[lane].text, text, session);
   if (!addition) {
     if (session.resumed) {
       logDebug(`Channel ${channelId}: skipped "${text.trim()}" — the resumed session repeated a word already on screen.`, 'info');
     }
     return false;
   }
+  rawOutputTail[lane] = (rawOutputTail[lane] + addition).slice(-240);
+
+  const relayOpen = isSocketOpen(localSubtitlesWS);
+  if (relayOpen && paraphraseConsole?.isEnabled()) {
+    localSubtitlesWS.send(JSON.stringify({ type: 'append', lane, text: addition }));
+    return true;
+  }
+
   subtitleState[lane] = appendLaneText(subtitleState[lane], addition);
   appendTranscriptPiece(outputStreams[channelId], addition);
 
-  if (isSocketOpen(localSubtitlesWS)) {
+  if (relayOpen) {
     localSubtitlesWS.send(JSON.stringify({ type: 'append', lane, text: addition }));
   }
   return true;
@@ -2507,10 +2525,13 @@ function disconnectSession(clearSubtitles = true) {
   if (clearSubtitles) {
     subtitleState.lang1 = emptyLaneState();
     subtitleState.lang2 = emptyLaneState();
+    rawOutputTail.lang1 = '';
+    rawOutputTail.lang2 = '';
     if (isSocketOpen(localSubtitlesWS)) {
       localSubtitlesWS.send(JSON.stringify({ type: 'clear' }));
     }
   }
+  paraphraseConsole?.endSession();
   closeGeminiSockets();
   setHealthItem('gemini1', 'idle', 'Not started');
   setHealthItem('gemini2', 'idle', 'Not enabled');
@@ -2566,6 +2587,7 @@ function initLocalSubtitlesWS() {
     setHealthItem('local', 'good', 'Connected');
     notesConsole.setConnected(true);
     transcriptsPanel.setConnected(true);
+    paraphraseConsole?.setConnected(true);
     logDebug("Connected to local subtitles broadcast server.", "info");
     syncLocalSubtitlesSetup();
     if (isRunning && translationSocketsReady()) {
@@ -2578,6 +2600,7 @@ function initLocalSubtitlesWS() {
     localSubtitlesWS = null;
     notesConsole.setConnected(false);
     transcriptsPanel.setConnected(false);
+    paraphraseConsole?.setConnected(false);
     const delay = Math.min(1000 * (2 ** localReconnectAttempt), 8000);
     localReconnectAttempt++;
     logDebug(`Disconnected from local subtitles server. Reconnecting in ${Math.round(delay / 1000)}s...`, "info");
@@ -2604,6 +2627,17 @@ function initLocalSubtitlesWS() {
         transcriptsPanel.update(data.state);
       } else if (data.type === 'transcript-error') {
         transcriptsPanel.showError(data.error);
+      } else if (data.type === 'paraphrase-state') {
+        paraphraseConsole?.update(data.state);
+      } else if (data.type === 'append' && (data.lane === 'lang1' || data.lane === 'lang2') && typeof data.text === 'string') {
+        // Paraphrased (or fallback) lines broadcast by the relay reach the
+        // dashboard here so the operator sees the exact text shown on screens.
+        const channelId = data.lane === 'lang1' ? 1 : 2;
+        subtitleState[data.lane] = {
+          text: typeof data.full === 'string' ? data.full : appendLaneText(subtitleState[data.lane], data.text).text,
+          seq: Number.isInteger(data.seq) ? data.seq : subtitleState[data.lane].seq + 1
+        };
+        appendTranscriptPiece(outputStreams[channelId], data.text);
       } else if (data.type === 'projector-display') {
         setProjectorDisplayControls(
           data.subtitleLineCount,
@@ -2617,6 +2651,7 @@ function initLocalSubtitlesWS() {
         if (data.messageNotes) notesConsole.update(data.messageNotes);
         transcriptsPanel.setLocalAvailable(Boolean(data.transcriptStorage));
         if (data.transcriptStorage) transcriptsPanel.update(data.transcriptStorage);
+        if (data.paraphrase) paraphraseConsole?.update(data.paraphrase);
         remoteAudioStreaming = Boolean(data.state?.audioSenderStreaming);
         if (audioSourceSelect.value === 'network') {
           setHealthItem('audio', remoteAudioStreaming ? 'good' : 'warning', networkAudioHealthDetail(remoteAudioStreaming));
@@ -2719,13 +2754,19 @@ function syncLocalSubtitlesSetup() {
   });
   localSubtitlesWS.send(JSON.stringify({
     type: 'setup',
-    ...setup
+    ...setup,
+    sourceLanguage: sessionConfig?.sourceLanguage ?? sourceLanguageSelect.value
   }));
   syncLocalSubtitleSnapshot();
 }
 
 // Message notes card: switches, buttons, and a preview of the screens.
 const notesConsole = createNotesConsole({ send: sendToRelay, log: logDebug });
+// Optional live subtitle paraphrasing controls (always starts Off).
+paraphraseConsole = createParaphraseConsole({
+  send: sendToRelay,
+  onChange: () => updateSetupSummaryPill()
+});
 
 // Saved transcripts archive and live local storage controls (host computer only).
 const transcriptsPanel = createTranscriptsPanel({ send: sendToRelay, log: logDebug, isRemote: isRemoteOperator() });

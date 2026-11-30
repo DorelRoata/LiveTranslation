@@ -15,6 +15,7 @@ import {
 } from './src/system-setup.js';
 import { createMessageNotes } from './server-message-notes.js';
 import { createTranscriptStore, isValidSessionId } from './server-transcripts.js';
+import { createParaphraser } from './server-paraphrase.js';
 
 const packageVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).version;
 const MAX_REQUEST_BYTES = 8 * 1024;
@@ -421,7 +422,8 @@ export async function getActivityInfo(relay = activeRelay, { includeLocalTranscr
       lang2: ''
     },
     messageNotes: snapshot?.messageNotes || null,
-    transcripts: includeLocalTranscripts ? (snapshot?.transcripts || null) : null
+    transcripts: includeLocalTranscripts ? (snapshot?.transcripts || null) : null,
+    paraphrase: snapshot?.paraphrase || null
   };
 }
 
@@ -657,8 +659,8 @@ export function getActiveRelay() {
   return activeRelay;
 }
 
-// notesOptions & transcriptOptions: overrides for tests.
-export function attachLocalRelay(httpServer, existingRelay = null, { notesOptions = {}, transcriptOptions = {} } = {}) {
+// notesOptions, transcriptOptions, & paraphraseOptions: overrides for tests.
+export function attachLocalRelay(httpServer, existingRelay = null, { notesOptions = {}, transcriptOptions = {}, paraphraseOptions = {} } = {}) {
   if (existingRelay) {
     if (httpServer) existingRelay.attach(httpServer);
     activeRelay = existingRelay;
@@ -700,6 +702,15 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
     ...notesOptions
   });
   notes.setLanguages(subtitleState);
+  const paraphraser = createParaphraser({
+    emitLane: (lane, addition, meta) => emitToLane(lane, addition, null, meta),
+    broadcast: message => broadcast(JSON.stringify(message)),
+    readApiKey: readStoredApiKey,
+    configDir: getConfigDir(),
+    isReadingActive: () => notes.isFollowingReading(),
+    ...paraphraseOptions
+  });
+  paraphraser.setLanguages(subtitleState);
   // The preacher's own words, for screens that chose the spoken language.
   // Sent only to those screens, so the others carry no extra traffic.
   let sourceLane = emptyLaneState();
@@ -712,7 +723,8 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
     const payload = {
       type: 'sync',
       state: subtitleState,
-      messageNotes: notes.snapshot()
+      messageNotes: notes.snapshot(),
+      paraphrase: paraphraser.snapshot()
     };
     if (includeLocal) payload.transcriptStorage = transcripts.snapshot();
     return JSON.stringify(payload);
@@ -773,24 +785,41 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
       if (attachedServers.size === 0) {
         clearInterval(heartbeat);
         notes.dispose();
+        paraphraser.dispose();
         void transcripts.dispose();
         if (activeRelay === relay) activeRelay = null;
       }
     });
   }
 
-  function appendToLane(lane, addition, sender) {
+  function emitToLane(lane, addition, excludedClient = null, meta = null) {
     if (!addition) return;
     subtitleState[lane] = appendLaneText(subtitleState[lane], addition);
-    broadcast(JSON.stringify({
+    const payload = {
       type: 'append',
       lane,
       text: addition,
       seq: subtitleState[lane].seq,
       full: subtitleState[lane].text
-    }), sender);
-    notes.addLane(lane, addition);
+    };
+    if (meta) {
+      payload.paraphrased = Boolean(meta.paraphrased);
+    }
+    broadcast(JSON.stringify(payload), excludedClient);
     transcripts.addLane(lane, addition);
+  }
+
+  function appendToLane(lane, addition, sender) {
+    if (!addition) return;
+    // Raw text always drives Bible reference detection and message notes first.
+    notes.addLane(lane, addition);
+    if (paraphraser.isEnabled()) {
+      const targetLanguage = lane === 'lang1' ? subtitleState.targetLanguage1 : subtitleState.targetLanguage2;
+      if (paraphraser.pushLane(lane, addition, { targetLanguage })) return;
+    } else {
+      paraphraser.notePassThrough(lane, addition);
+    }
+    emitToLane(lane, addition, sender);
   }
 
   wss.on('connection', (ws, request) => {
@@ -826,6 +855,10 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
           Object.assign(subtitleState, buildSystemSetup(data));
           notes.setLanguages(subtitleState);
           transcripts.setLanguages(subtitleState);
+          paraphraser.setLanguages({
+            ...subtitleState,
+            sourceLanguage: typeof data.sourceLanguage === 'string' ? data.sourceLanguage.slice(0, 16) : undefined
+          });
           broadcastSync();
         } else if (data.type === 'projector-display') {
           subtitleState.subtitleLineCount = normalizeSubtitleLineCount(
@@ -854,14 +887,15 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
         } else if (data.type === 'source-append') {
           // The preacher's own words, for Bible references and message notes.
           if (typeof data.text !== 'string' || data.text.length > 4000) return;
+          const spokenLang = typeof data.language === 'string' ? data.language.slice(0, 16) : '';
           const before = sourceLane.seq;
           sourceLane = appendLaneText(sourceLane, data.text);
           if (sourceLane.seq !== before) {
             for (const client of wss.clients) if (client.wantsSource && client !== ws) sendSource(client, data.text);
           }
-          const spokenLang = typeof data.language === 'string' ? data.language.slice(0, 16) : '';
           notes.addSource(data.text, spokenLang);
           transcripts.addSource(data.text, spokenLang);
+          paraphraser.addSource(data.text, spokenLang);
         } else if (data.type === 'source-subscribe') {
           ws.wantsSource = Boolean(data.on);
           if (ws.wantsSource) sendSource(ws);
@@ -891,10 +925,17 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
           });
           if (error) send(ws, JSON.stringify({ type: 'notes-error', action: data.action, error }));
           else if (data.action === 'new-message') void transcripts.startNewSession();
+        } else if (data.type === 'paraphrase-settings') {
+          if (data.settings && typeof data.settings === 'object') paraphraser.applySettings(data.settings);
+        } else if (data.type === 'paraphrase-reset') {
+          paraphraser.resetToDefaults();
+        } else if (data.type === 'paraphrase-session-end') {
+          paraphraser.endSession();
         } else if (data.type === 'clear') {
           subtitleState.lang1 = emptyLaneState();
           subtitleState.lang2 = emptyLaneState();
           sourceLane = emptyLaneState();
+          paraphraser.clear();
           broadcast(JSON.stringify({ type: 'clear' }));
           notes.clearScreens();
         } else if (data.type === 'audio' || data.type === 'input-audio') {
@@ -932,6 +973,7 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
   wss.on('close', () => {
     clearInterval(heartbeat);
     notes.dispose();
+    paraphraser.dispose();
     void transcripts.dispose();
   });
 
@@ -978,11 +1020,12 @@ export function attachLocalRelay(httpServer, existingRelay = null, { notesOption
         lang2: trimPreview(laneDisplayText(subtitleState.lang2))
       },
       messageNotes: notes.summary(),
-      transcripts: transcripts.summary()
+      transcripts: transcripts.summary(),
+      paraphrase: paraphraser.summary()
     };
   }
 
-  const relay = { attach, wss, getSnapshot, notes, transcripts };
+  const relay = { attach, wss, getSnapshot, notes, transcripts, paraphraser };
   activeRelay = relay;
   if (httpServer) attach(httpServer);
   return relay;

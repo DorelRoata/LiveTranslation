@@ -367,7 +367,7 @@ test('an older model without thinking levels, or a missing model, still produces
   run.engine.applySettings({ notes: true });
   run.engine.addSource('Harul lui Dumnezeu este de ajuns pentru noi toți. '.repeat(16));
   for (let i = 0; i < 8; i++) await flush();
-  assert.deepEqual(tried, ['gemini-flash-latest+thinking', 'gemini-2.5-flash+thinking', 'gemini-2.5-flash']);
+  assert.deepEqual(tried, ['gemini-flash-latest+thinking', 'gemini-3.5-flash-lite+thinking', 'gemini-3.5-flash-lite']);
   assert.equal(run.last().notes.title.lang1, 'Grace');
 });
 

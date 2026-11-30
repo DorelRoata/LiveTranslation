@@ -2,6 +2,16 @@
 
 This file is the operator-facing record of Live Translate releases: what changed, and why. Newest first.
 
+## v1.6.0 — Optional 4-level live subtitle paraphrasing for unclear or mumbled speakers
+
+**Why:** When a speaker mumbles, restarts mid-sentence, or lacks clear sentence structure, literal word-for-word translation can become hard for audiences to follow on projector and phone screens. Operators needed an optional, off-by-default paraphrasing control with selectable strength that cleans up subtitles live without disturbing clear speakers, Bible readings, or low-latency translated voice audio.
+
+**What changed:**
+- **Opt-in live subtitle paraphrasing (Off by default).** Added a **Paraphrase unclear speech** card in **Setup → 02 Translation** plus a one-click **Paraphrase** quick toggle in the **Live Transcripts** bar and clickable `Paraphrased · L#` lane badges. Always boots **Off** and automatically resets to **Off** when a session stops, after 30 minutes of silence, or on **Reset Settings to Defaults**, while remembering your preferred slider level and style (`paraphrase.json`) across dashboards.
+- **4-level strength slider & style preset (`src/paraphrase.js`).** Supports four discrete stops — **1 Light Polish** (`~1–2 s`), **2 Natural Flow** (`~2–3 s`, default when enabled), **3 Clear Meaning** (`~3–4 s`), and **4 Simple & Concise** (`~3–5 s`) — alongside a **Church / General** style toggle. Applies to projector, phone, OBS, and saved/dashboard subtitles while keeping translated voice audio direct.
+- **Fast latest Flash-Lite relay pipeline & safety rails (`server-paraphrase.js`).** Runs as a separate host-side post-processing pass on buffered thought-units using both the raw translation and original-language speech (`source-append`) plus recent on-screen continuity (`already_shown`), powered by `gemini-flash-lite-latest` (`thinkingLevel: 'minimal'`) with failover across `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.8-flash`, and `gemini-flash-latest`. Raw text still feeds Bible verse detection first, live Bible readings automatically keep exact wording, oversized outputs are rejected by a runaway-length guard, and timeouts (> 2.2 s) or API errors fall back cleanly to raw text with short error cooldowns.
+- **Updated Message Notes fallback model.** Replaced deprecated `gemini-2.5-flash` fallback in `src/message-notes.js` with `gemini-3.5-flash-lite`.
+
 ## v1.5.11 — Opt-in local transcript storage and host-only dashboard archive
 
 **Why:** Live transcripts previously existed only in memory (capped in the browser DOM and host message-notes buffer) and were lost when cleared, reloaded, or restarted. Churches that want an offline record of sermons needed durable, crash-safe local transcript files stored strictly on the host computer, off by default unless explicitly enabled.

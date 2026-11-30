@@ -724,5 +724,9 @@ export function createMessageNotes({
     };
   }
 
-  return { loaded, addSource, addLane, setLanguages, applySettings, command, clearScreens, snapshot, summary, dispose };
+  function isFollowingReading() {
+    return Boolean(verse?.following && verse.until > now());
+  }
+
+  return { loaded, addSource, addLane, setLanguages, applySettings, command, clearScreens, snapshot, summary, isFollowingReading, dispose };
 }

@@ -152,3 +152,13 @@ All on real sermon audio from the 2026-10-04 livestream, through the real dashbo
 
 * **Current Model:** `models/gemini-3.5-live-translate-preview`.
 * **Why not `gemini-2.0-flash`?** General Gemini models require conversational turn orchestration and do not support `translationConfig` for continuous direct audio-to-audio/text translation. `gemini-3.5-live-translate-preview` is specifically Google's low-latency speech-to-speech translation model.
+
+---
+
+## 9. Optional Live Subtitle Paraphrasing
+
+* **Architecture (`src/paraphrase.js`, `server-paraphrase.js`, `src/paraphrase-console.js`):** Runs exclusively on the host relay as an optional, Off-by-default post-processing stage—never via `systemInstruction` on `gemini-3.5-live-translate-preview` (see §1).
+* **Zero overhead when Off:** When `enabled === false` (the default on startup, after stopping a session, after a 30-minute silence gap, and after Reset Settings), `appendToLane` in `server-support.js` passes raw Gemini pieces straight through unchanged with zero buffering and zero extra API calls.
+* **Latest Flash-Lite model chain:** Uses `gemini-flash-lite-latest` (`thinkingLevel: 'minimal'`), failing over across `gemini-3.5-flash-lite` (`minimal`), `gemini-3.1-flash-lite` (`minimal`), `gemini-3.8-flash` (`low`), and `gemini-flash-latest` (`low`) on 404/400/429/503 within a 2.2 s per-chunk deadline, with short auth/rate-limit cooldowns so subtitles stay instant during outages. Deprecated sampling parameters (`temperature`, `topP`, `topK`) are intentionally omitted for Gemini 3.5+/3.8+ compatibility.
+* **Dual-signal context & safety:** Each buffered thought-unit (scaled across 4 slider levels: Light Polish, Natural Flow, Clear Meaning, Simple & Concise) sends the previous on-screen text (`already_shown`), recent original-language speech (`source-append`), and the raw translation chunk to a strict JSON schema (`{ text }`). Raw text always feeds Bible reference detection and message notes first, live Bible readings (`notes.isFollowingReading()`) automatically bypass paraphrasing to preserve exact Scripture wording, `isParaphraseLengthSafe` rejects runaway/hallucinated expansions, and timeouts or API errors immediately fall back to emitting the raw buffered text in order.
+

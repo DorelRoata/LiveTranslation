@@ -143,6 +143,7 @@ Browser storage belongs to the exact origin and browser profile. For predictable
 | Play on this Mac | Off |
 | Local volume | 100% |
 | Subtitle Pace | Smooth (200 ms buffer) |
+| Paraphrase unclear speech | Off (saved stop: Level 2 Natural Flow, Church style; resets to Off after each session) |
 | Automatically Ignore Songs | Off |
 | Save transcripts locally | Off |
 | Transcript size | Medium |

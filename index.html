@@ -262,6 +262,57 @@
                     <span class="switch-label">Send translated audio (Language 2)</span>
                   </label>
                 </div>
+
+                <div class="input-group paraphrase-panel" id="paraphrase-panel" data-enabled="off" data-state="off">
+                  <div class="paraphrase-header">
+                    <label class="switch-container paraphrase-switch">
+                      <input type="checkbox" id="paraphrase-toggle" />
+                      <span class="switch-slider"></span>
+                      <span class="switch-label">Paraphrase unclear speech</span>
+                    </label>
+                    <span class="paraphrase-badge" id="paraphrase-badge" data-state="off">Off</span>
+                  </div>
+                  <small id="paraphrase-status" class="helper-text paraphrase-status" role="status" aria-live="polite">Off by default — subtitles show exact live translation.</small>
+
+                  <div class="paraphrase-controls" id="paraphrase-controls">
+                    <div class="paraphrase-slider-head">
+                      <label class="paraphrase-control-label" for="paraphrase-level-slider">Paraphrase strength</label>
+                      <span class="paraphrase-level-readout" id="paraphrase-level-readout">L2 · Natural Flow <span class="paraphrase-delay-tag">~2–3 s</span></span>
+                    </div>
+                    <div class="paraphrase-slider-wrap">
+                      <input
+                        type="range"
+                        id="paraphrase-level-slider"
+                        class="paraphrase-slider"
+                        min="1"
+                        max="4"
+                        step="1"
+                        value="2"
+                        aria-label="Paraphrase strength level from 1 Light Polish to 4 Simple and Concise"
+                      />
+                      <div class="paraphrase-stops" role="group" aria-label="Paraphrase strength presets">
+                        <button type="button" class="paraphrase-stop" data-level="1" aria-pressed="false"><span>1</span>Light</button>
+                        <button type="button" class="paraphrase-stop active" data-level="2" aria-pressed="true"><span>2</span>Natural</button>
+                        <button type="button" class="paraphrase-stop" data-level="3" aria-pressed="false"><span>3</span>Clear</button>
+                        <button type="button" class="paraphrase-stop" data-level="4" aria-pressed="false"><span>4</span>Simple</button>
+                      </div>
+                    </div>
+                    <p class="paraphrase-level-desc" id="paraphrase-level-desc">Smooths tangled or awkward literal phrasing into clear, natural spoken sentences while keeping all details.</p>
+
+                    <div class="paraphrase-meta-row">
+                      <div class="segmented-group paraphrase-tone-group" role="group" aria-label="Paraphrase style">
+                        <span class="segmented-label">Style</span>
+                        <button type="button" class="segmented-btn paraphrase-tone-btn active" data-tone="church" aria-pressed="true">Church</button>
+                        <button type="button" class="segmented-btn paraphrase-tone-btn" data-tone="general" aria-pressed="false">General</button>
+                      </div>
+                      <span class="paraphrase-telemetry" id="paraphrase-telemetry" title="Bible readings stay exact automatically. Latency updates once lines are rewritten.">
+                        <span class="paraphrase-telemetry-dot" aria-hidden="true"></span>
+                        <span id="paraphrase-telemetry-text">Scripture protected</span>
+                      </span>
+                    </div>
+                    <small class="helper-text paraphrase-scope-note">Applies to projector, phone, and OBS subtitles only — voice stays direct. Resets to Off after each session.</small>
+                  </div>
+                </div>
               </div>
 
               <div class="config-col">
@@ -615,13 +666,19 @@
               <button type="button" class="transcript-tab-btn" data-lane="lang1" id="mobile-tab-lang1" aria-pressed="false">English</button>
               <button type="button" class="transcript-tab-btn" data-lane="lang2" id="mobile-tab-lang2" aria-pressed="false" hidden>Language 2</button>
             </div>
-            <div class="font-size-picker">
-              <span class="font-size-label">Text Size</span>
-              <button class="font-size-btn" data-size="sm" aria-pressed="false" title="Small Text">S</button>
-              <button class="font-size-btn active" data-size="md" aria-pressed="true" title="Medium Text">M</button>
-              <button class="font-size-btn" data-size="lg" aria-pressed="false" title="Large Text">L</button>
-              <button class="font-size-btn" data-size="xl" aria-pressed="false" title="Extra Large Text">XL</button>
-              <button class="font-size-btn" data-size="2xl" aria-pressed="false" title="2XL Text">2XL</button>
+            <div class="transcript-right-controls">
+              <button type="button" id="paraphrase-quick-btn" class="paraphrase-quick-btn" data-state="off" aria-pressed="false" title="Toggle live subtitle paraphrasing on or off without opening Setup">
+                <span class="paraphrase-quick-dot" aria-hidden="true"></span>
+                <span id="paraphrase-quick-label">Paraphrase: Off</span>
+              </button>
+              <div class="font-size-picker">
+                <span class="font-size-label">Text Size</span>
+                <button class="font-size-btn" data-size="sm" aria-pressed="false" title="Small Text">S</button>
+                <button class="font-size-btn active" data-size="md" aria-pressed="true" title="Medium Text">M</button>
+                <button class="font-size-btn" data-size="lg" aria-pressed="false" title="Large Text">L</button>
+                <button class="font-size-btn" data-size="xl" aria-pressed="false" title="Extra Large Text">XL</button>
+                <button class="font-size-btn" data-size="2xl" aria-pressed="false" title="2XL Text">2XL</button>
+              </div>
             </div>
           </div>
 
@@ -647,6 +704,7 @@
                 <div class="col-title-area">
                   <span class="circle-indicator output-pulse-1"></span>
                   <h3 id="header-lang-1">Translation 1</h3>
+                  <button type="button" id="paraphrase-lane-badge-1" class="paraphrase-lane-badge" title="Subtitles are being paraphrased. Click to adjust or turn off." hidden>Paraphrased · L2</button>
                 </div>
                 <button id="clear-output-log-1" class="text-btn">Clear</button>
               </div>
@@ -663,6 +721,7 @@
                 <div class="col-title-area">
                   <span class="circle-indicator output-pulse-2"></span>
                   <h3 id="header-lang-2">Translation 2</h3>
+                  <button type="button" id="paraphrase-lane-badge-2" class="paraphrase-lane-badge" title="Subtitles are being paraphrased. Click to adjust or turn off." hidden>Paraphrased · L2</button>
                 </div>
                 <button id="clear-output-log-2" class="text-btn">Clear</button>
               </div>
@@ -734,7 +793,7 @@
       </main>
 
       <footer class="app-footer">
-        <p>Live Translate v1.5.11 <span aria-hidden="true">·</span> Google Gemini Live Translate</p>
+        <p>Live Translate v1.6.0 <span aria-hidden="true">·</span> Google Gemini Live Translate</p>
       </footer>
     </div>
 
