@@ -75,9 +75,10 @@ test('an unannounced reading is followed after it is confirmed, in order, across
     const [chapter, verse] = label.split(':').map(Number);
     return chapter * 1000 + verse;
   });
-  assert.ok(shown.length >= 35, `followed ${shown.length} verses`);
+  assert.equal(shown.length, 42, `followed all 42 verses (${shown.length})`);
   assert.ok(order.every((value, i) => i === 0 || value > order[i - 1]), `never went back: ${shown.join(' ')}`);
-  assert.ok(order[0] <= 50_003, `started at ${shown[0]}`);
+  assert.equal(shown[0], '50:1');
+  assert.ok(shown.includes('50:2') && shown.includes('50:14') && shown.includes('50:19') && shown.includes('50:20'));
   assert.equal(shown[shown.length - 1], '51:19');
 });
 
@@ -154,4 +155,60 @@ test('short 2–4 word verses are followed during an active reading and after an
     }, shortIndex);
     assert.deepEqual([...unannounced], []);
   });
+});
+
+test('read-along pre-fetches announced and upcoming chapters and throttles same-verse broadcasts', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let clock = 1_000_000;
+  const lookups = [];
+  let broadcasts = 0;
+  const engine = createMessageNotes({
+    now: () => clock,
+    search: { get: () => index, dispose() {} },
+    bible: {
+      async labelFor(ref) {
+        return `${ref.chapter}:${ref.verseStart}`;
+      },
+      async lookupPassage(ref, code) {
+        lookups.push(`${code}:${ref.book}.${ref.chapter}.${ref.verseStart}`);
+        return { label: `${ref.chapter}:${ref.verseStart}`, version: 'TEST', verses: [], truncated: false };
+      }
+    },
+    broadcast: () => {
+      broadcasts += 1;
+    },
+    logger: { warn() {} }
+  });
+  t.after(() => engine.dispose());
+  engine.setLanguages({ targetLanguage1: 'en', targetLanguage2: 'none' });
+
+  // Announcing a bare chapter pre-fetches it before reading begins.
+  engine.addSource('Deschideți la Psalmul 50 ', 'ro');
+  clock += 2000;
+  t.mock.timers.tick(2000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(lookups.includes('en:19.50.1'), 'announced chapter 50 is pre-fetched in background');
+
+  // Nearing the end of Psalm 50 (verse 21 of 23) pre-fetches Psalm 51 ahead of the chapter boundary.
+  engine.addSource('Iată ce ai făcut și eu am tăcut ți ai închipuit că eu sunt ca tine ', 'ro');
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(lookups.includes('en:19.51.1'), 'next chapter 51 is pre-fetched near the end of chapter 50');
+
+  // Staying on the same verse across rapid 1 s chunks does not spam broadcasts.
+  const broadcastsBefore = broadcasts;
+  for (let i = 0; i < 4; i++) {
+    clock += 900;
+    t.mock.timers.tick(900);
+    engine.addSource('și eu am tăcut ți ai închipuit ', 'ro');
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(broadcasts, broadcastsBefore, 'same-verse pieces within 5 s throttle window avoid redundant broadcasts');
+
+  // Once 5 s elapses on the same verse, extendVerse refreshes the countdown.
+  clock += 2000;
+  t.mock.timers.tick(2000);
+  engine.addSource('și eu am tăcut ți ai închipuit ', 'ro');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(broadcasts, broadcastsBefore + 1, 'same-verse timer extends after 5 s');
 });

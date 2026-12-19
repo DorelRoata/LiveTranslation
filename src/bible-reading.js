@@ -7,7 +7,9 @@
 
 const WINDOW_WORDS = 8;
 // Three-word groups a verse must share with the last eight words heard:
-// 3 of 6 is about five words read exactly.
+// 2 of 6 (four matching words) advances directly to the immediate next verse
+// during an active reading; 3 of 6 (five words) starts or jumps within a chapter.
+export const NEXT_SCORE = 2;
 export const MIN_SCORE = 3;
 // Away from what was announced (or nothing announced), nearly all of them.
 export const FAR_SCORE = 5;
@@ -170,8 +172,14 @@ export function createReadingFollower() {
           }
         }
       }
+      const nextId = current >= 0 && current + 1 < index.count && index.books[current + 1] === index.books[current]
+        ? current + 1
+        : -1;
       const result = [];
-      for (const [id, score] of scores) if (score >= MIN_SCORE) result.push({ id, score });
+      for (const [id, score] of scores) {
+        const min = id === nextId ? NEXT_SCORE : MIN_SCORE;
+        if (score >= min) result.push({ id, score });
+      }
       return result.sort((a, b) => b.score - a.score || a.id - b.id);
     }
   };

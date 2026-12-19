@@ -150,7 +150,7 @@ test('verse text comes from the right Bible and chapter, and is cached', async (
     const cached = await offline.lookupPassage(parseReference('Psalm 23:1'), 'en', 'kjv');
     assert.equal(cached.verses.length, 1);
   } finally {
-    rmSync(cacheDir, { recursive: true, force: true });
+    rmSync(cacheDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 25 });
   }
 });
 
@@ -182,7 +182,7 @@ test('with the verse service down, a chapter comes from a whole book kept on dis
     assert.deepEqual(passage.verses, [{ n: 28, text: 'Versetul 28.' }]);
     assert.ok(!calls.some(url => /\/45\/8\.json$/.test(url)), 'the chapter is not downloaded');
   } finally {
-    rmSync(cacheDir, { recursive: true, force: true });
+    rmSync(cacheDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 25 });
   }
 });
 
@@ -513,7 +513,7 @@ test('NKJV and ESV clean Bolls superscriptions, headings, mid-word italics, omit
     const esvOmitted = await bible.lookupPassage(parseReference('Mark 9:43-48'), 'en', 'esv');
     assert.deepEqual(esvOmitted.verses.map(v => v.n), [43, 45, 47, 48]);
   } finally {
-    rmSync(cacheDir, { recursive: true, force: true });
+    rmSync(cacheDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 25 });
   }
 });
 
@@ -555,7 +555,7 @@ test('NIV uses Song Of Solomon filename, falls back from jsDelivr to GitHub, and
     assert.equal(cached.version, 'NIV');
     assert.equal(cached.verses[0].text, 'I am a rose of Sharon, a lily of the valleys.');
   } finally {
-    rmSync(cacheDir, { recursive: true, force: true });
+    rmSync(cacheDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 25 });
   }
 });
 
@@ -633,7 +633,7 @@ test('NIV normalizes backtick apostrophes, omitted critical-text verses fall bac
     assert.equal(omittedFallback.version, 'KJV');
     assert.equal(omittedFallback.verses[0].text, 'And Philip said, If thou believest with all thine heart, thou mayest.');
   } finally {
-    rmSync(cacheDir, { recursive: true, force: true });
+    rmSync(cacheDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 25 });
   }
 
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });

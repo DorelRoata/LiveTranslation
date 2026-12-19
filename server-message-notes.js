@@ -5,7 +5,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createReferenceTracker, makeReference, parseReference, referenceKey, referenceVerses, verseCount } from './src/bible-references.js';
-import { FAR_SCORE, MIN_SCORE, chooseReadingVerse, createReadingFollower, verseAt } from './src/bible-reading.js';
+import { FAR_SCORE, MIN_SCORE, NEXT_SCORE, chooseReadingVerse, createReadingFollower, verseAt } from './src/bible-reading.js';
 import {
   DEFAULT_NOTES_SETTINGS,
   NOTES_FALLBACK_MODEL,
@@ -39,6 +39,9 @@ const MENTION_MS = 15 * 60_000;
 const READING_GAP_MS = 90_000;
 // A passage nobody announced must match twice in a row within this time.
 const CONFIRM_MS = 20_000;
+// Avoid re-broadcasting the full notes payload on every ~1 s piece while the
+// reader stays on the same verse; new verses still publish immediately.
+const READING_EXTEND_THROTTLE_MS = 5_000;
 const LANGUAGE_VOTES = 20;
 
 function appendCapped(text, addition) {
@@ -100,6 +103,7 @@ export function createMessageNotes({
   let reading = null;
   let unconfirmed = null;
   let readingItem = null;
+  const prefetchedChapters = new Set();
 
   // Screen languages, plus the spoken language ('src') when it differs: its
   // Bible verse and notes are for Romanian on screens.
@@ -216,7 +220,7 @@ export function createMessageNotes({
     const tracker = createReferenceTracker({
       now,
       onReference: ref => noteReference(ref, origin),
-      onMention: ref => rememberMention(ref)
+      onMention: ref => rememberMention(ref, { prefetch: true })
     });
     return {
       push(text) {
@@ -246,6 +250,7 @@ export function createMessageNotes({
     reading = null;
     unconfirmed = null;
     readingItem = null;
+    prefetchedChapters.clear();
     follower.reset();
     for (const tracker of Object.values(trackers)) tracker.reset();
     hideVerse(false);
@@ -355,13 +360,25 @@ export function createMessageNotes({
     return true;
   }
 
-  function rememberMention(ref) {
+  function prefetchChapter(book, chapter) {
+    if (disposed || !settings.verses || !settings.follow) return;
+    const ref = makeReference(book, chapter, 1);
+    if (!ref) return;
+    const key = `${book}:${chapter}:${settings.englishBible}:${lanes().map(l => l.code).join(',')}`;
+    if (prefetchedChapters.has(key)) return;
+    prefetchedChapters.add(key);
+    if (prefetchedChapters.size > 64) prefetchedChapters.clear();
+    void lookupVerseLanes(ref);
+  }
+
+  function rememberMention(ref, { prefetch = false } = {}) {
     const t = now();
     mentions = [...mentions.filter(item => t - item.at <= MENTION_MS), { ...ref, at: t }].slice(-6);
+    if (prefetch && !ref.verseStart) prefetchChapter(ref.book, ref.chapter);
   }
 
   function noteReference(ref, origin) {
-    rememberMention(ref);
+    rememberMention(ref, { prefetch: !ref.verseStart });
     const key = referenceKey(ref);
     const t = now();
     const seenAt = lastSeen.get(key);
@@ -427,7 +444,10 @@ export function createMessageNotes({
   // misheard chapter); FAR_SCORE twice in a row when nothing named its book.
   function readingNeed(index, id) {
     const t = now();
-    if (reading && t - reading.at <= READING_GAP_MS && id >= reading.id - 1 && id <= reading.id + 4) return { score: MIN_SCORE, tier: 0 };
+    if (reading && t - reading.at <= READING_GAP_MS) {
+      if (id === reading.id + 1 && index.books[id] === index.books[reading.id]) return { score: NEXT_SCORE, tier: 0 };
+      if (id >= reading.id - 1 && id <= reading.id + 4) return { score: MIN_SCORE, tier: 0 };
+    }
     const at = verseAt(index, id);
     let sameBook = false;
     for (const mention of mentions) {
@@ -471,16 +491,20 @@ export function createMessageNotes({
     const at = verseAt(index, best.id);
     if (reading?.id === best.id && verse?.following) {
       reading.at = t;
-      extendVerse();
+      const fullDuration = settings.verseSeconds * 1000;
+      if (verse.until - t <= fullDuration - READING_EXTEND_THROTTLE_MS) extendVerse();
       return;
     }
     reading = { id: best.id, at: t, ...at };
     rememberMention({ book: at.book, chapter: at.chapter });
     // The verse being read now, and the next one to read along.
-    const next = at.verse < verseCount(at.book, at.chapter) ? at.verse + 1 : 0;
+    const chapterVerses = verseCount(at.book, at.chapter);
+    const next = at.verse < chapterVerses ? at.verse + 1 : 0;
     const ref = makeReference(at.book, at.chapter, at.verse, next);
     const listTask = noteReadingInList(at, { announce: !ref });
     if (ref) void showVerse(ref, 'reading', { following: true, beforePublish: listTask });
+    // Pre-fetch the next chapter before crossing a chapter boundary (e.g. Psalm 50 -> 51).
+    if (chapterVerses && at.verse >= chapterVerses - 2) prefetchChapter(at.book, at.chapter + 1);
   }
 
   // A reading is listed once, as the range read so far ("Psalms 50:1–23").

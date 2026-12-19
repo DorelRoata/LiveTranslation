@@ -2,6 +2,16 @@
 
 This file is the operator-facing record of Live Translate releases: what changed, and why. Newest first.
 
+## v1.7.1 — Faster Bible read-along tracking, background chapter pre-fetching, and smoother relay updates
+
+**Why:** During live Scripture readings, advancing from verse `N` to `N+1` previously required 5 exact consecutive words (`MIN_SCORE = 3`), so a single speech-recognition variation could lag verse transitions by 1–3 seconds or skip verses (missing 4 of 42 verses in the recorded Psalms 50–51 reading). Crossing into uncached chapters also waited on live Bible API requests, and staying on one verse re-broadcast the full notes state on every ~1-second transcript piece.
+
+**What changed:**
+- **Faster sequential verse tracking (`NEXT_SCORE = 2` in `src/bible-reading.js` & `server-message-notes.js`).** During an active reading, advancing to the immediate next verse (`current + 1` in the same book) now triggers on 2 matching trigrams (4 matching words) while keeping `MIN_SCORE = 3` for chapter starts/jumps and `FAR_SCORE = 5` (confirmed twice) for unannounced readings. On the recorded 2026-10-04 service, Psalms 50–51 tracking improved from 38/42 to **42/42 (100%)**, verse transitions sped up by up to **1.07 s**, and the 15-minute preaching sermon remained at **0 false triggers**.
+- **Background chapter pre-fetching (`server-message-notes.js`).** Bare announced chapters (e.g., *"Psalmul 50"*) and the upcoming chapter when nearing the end of a chapter (`at.verse >= chapterVerses - 2`) now pre-fetch across all active screen Bibles in the background so chapter transitions render with zero network wait.
+- **Throttled same-verse timer extensions (`READING_EXTEND_THROTTLE_MS = 5000`).** Reduced redundant WebSocket `message-notes` broadcasts during live readings by **~70%** (e.g., 217 → 62 during Psalms 50–51) while still broadcasting every new verse immediately.
+- **Hardened temp-directory test cleanup.** Added `rmSync` retries in `tests/message-notes.test.js` to eliminate rare Linux CI `ENOTEMPTY` races against async Bible cache writes.
+
 ## v1.7.0 — Gemini 4 Live Translate, Gemini 4 Hydrogen notes, and 120s inactivity timeout resilience
 
 **Why:** Google released **Gemini 4 Live Translate** (`gemini-4-live-translate`, GA) as the drop-in successor to `gemini-3.5-live-translate-preview`, cutting initial translation latency nearly in half (under 2 s), extending continuous sessions up to 60 minutes, and adding native speaker echo handling at the same pricing. Meanwhile, Message Notes still pointed at `gemini-flash-latest` with a deprecated `temperature: 0.3` parameter, and Live API's 120-second inactivity timeout (`WS 1008`) could previously halt an entire session during long worship songs or mic mutes.
