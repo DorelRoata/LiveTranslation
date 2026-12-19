@@ -19,7 +19,18 @@ import {
   normalizeSubtitleTextSize
 } from './system-setup.js';
 import { appendLaneText, emptyLaneState, endsSentence, pieceToAppend } from './caption-stream.js';
-import { buildGeminiAudioMessage, buildGeminiSetupMessage, canForwardGeminiAudio, normalizeSourceLanguage, shouldReconnectOnNetworkOnline, smoothTranslationLatency } from './gemini-live.js';
+import {
+  GEMINI_IDLE_PAUSE_MS,
+  buildGeminiAudioMessage,
+  buildGeminiAudioStreamEndMessage,
+  buildGeminiSetupMessage,
+  canForwardGeminiAudio,
+  isFatalGeminiClose,
+  isInactivityClose,
+  normalizeSourceLanguage,
+  shouldReconnectOnNetworkOnline,
+  smoothTranslationLatency
+} from './gemini-live.js';
 import { applyBiblicalGlossary } from './glossary.js';
 import { DEFAULT_NOTES_SETTINGS } from './message-notes.js';
 import { createNotesConsole } from './notes-console.js';
@@ -50,7 +61,7 @@ const ROTATION_QUIET_MS = 1500;
 const ROTATION_DRAIN_MAX_MS = 8000;
 const TRANSCRIPT_BUBBLE_MAX_CHARS = 320;
 const OPERATOR_SETTINGS_KEY = 'live_translate_operator_settings_v1';
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const SONG_DETECTOR_WASM_ROOT = '/mediapipe/wasm';
 const SONG_DETECTOR_MODEL_URL = '/mediapipe/models/yamnet.tflite';
 const LEGACY_DEFAULT_SYSTEM_INSTRUCTION = 'You are a professional church sermon interpreter. The speaker is preaching in Romanian. Translate their sermon accurately, maintain a respectful and formal religious/church tone, and translate into the target language.';
@@ -103,6 +114,8 @@ let isStarting = false;
 let reconnectTimeout = null;
 let reconnectAttempt = 0;
 let setupTimeout = null;
+let idlePauseTimeout = null;
+let geminiPausedForIdle = false;
 let sessionGeneration = 0;
 let startToken = 0;
 let sessionConfig = null;
@@ -911,6 +924,7 @@ function isSocketOpen(ws, requireSetup = false, channelId = 0) {
 function geminiSessionNeedsReconnect() {
   return shouldReconnectOnNetworkOnline({
     isRunning,
+    pausedForIdle: geminiPausedForIdle,
     reconnectPending: Boolean(reconnectTimeout),
     primaryReady: isSocketOpen(socket1, true, 1),
     secondaryEnabled: Boolean(sessionConfig && sessionConfig.targetLanguage2 !== 'none'),
@@ -1403,8 +1417,9 @@ function setSongSuppressed(suppressed, announceResume = true) {
     stopAllPlayback();
     discardStreamingOutput();
     setSongFilterStatus('paused', 'Song detected — translation paused.');
-    setDiagnostic('Song detected. Audio to Gemini is paused while the session stays connected.', 'warning');
+    setDiagnostic('Song detected. Audio to Gemini is paused; the session will reconnect automatically when speech resumes.', 'warning');
     logDebug('Song detected. Automatic song filter paused translation audio.', 'warning');
+    syncGeminiIdlePauseState();
     return;
   }
 
@@ -1413,6 +1428,7 @@ function setSongSuppressed(suppressed, announceResume = true) {
     setDiagnostic('Speech detected. Translation audio resumed automatically.', 'good');
     logDebug('Speech detected. Automatic song filter resumed translation audio.', 'info');
   }
+  syncGeminiIdlePauseState();
 }
 
 function resetSongDetectionGate() {
@@ -1734,7 +1750,7 @@ if (muteMicBtn) {
       if (muteMicLabel) muteMicLabel.textContent = "Input paused";
       micDb.textContent = "Muted";
       micIndicator.classList.remove("active");
-      logDebug("Microphone paused (muted). Gemini session remains connected.", "warning");
+      logDebug("Microphone paused (muted). Audio to Gemini is paused; idle connections close cleanly before Google's 120s timeout.", "warning");
     } else {
       muteMicBtn.classList.remove("is-muted");
       muteMicBtn.setAttribute('aria-pressed', 'false');
@@ -1742,6 +1758,7 @@ if (muteMicBtn) {
       micDb.textContent = "0%";
       logDebug("Microphone unmuted. Resuming live audio capture.", "info");
     }
+    syncGeminiIdlePauseState();
   });
 }
 
@@ -2144,6 +2161,60 @@ function promoteRotation(channelId, ws) {
   logDebug(`Channel ${channelId}: replacement connection ready. Live audio now goes to it with no gap.`, 'info');
 }
 
+function clearIdlePauseTimer() {
+  clearTimeout(idlePauseTimeout);
+  idlePauseTimeout = null;
+}
+
+function sendGeminiAudioStreamEnd() {
+  const payload = JSON.stringify(buildGeminiAudioStreamEndMessage());
+  if (isSocketOpen(socket1, true, 1)) socket1.send(payload);
+  if (secondLanguageEnabled() && isSocketOpen(socket2, true, 2)) socket2.send(payload);
+}
+
+function pauseGeminiSocketsForIdle(reasonLabel) {
+  if (!isRunning || (!isSongSuppressed && !isMicMuted)) return;
+  clearIdlePauseTimer();
+  clearTimeout(reconnectTimeout);
+  clearTimeout(setupTimeout);
+  reconnectTimeout = null;
+  setupTimeout = null;
+  geminiPausedForIdle = true;
+  sessionGeneration++;
+  closeGeminiSockets();
+  setHealthItem('gemini1', 'idle', reasonLabel);
+  if (!healthItems.gemini2.hidden) setHealthItem('gemini2', 'idle', reasonLabel);
+  updateConnectionStatus('connecting', reasonLabel);
+  logDebug(`${reasonLabel}. Closed idle Gemini session ahead of Google's 120s inactivity timeout; will reconnect automatically when speech resumes.`, 'info');
+}
+
+function syncGeminiIdlePauseState() {
+  if (!isRunning) {
+    clearIdlePauseTimer();
+    geminiPausedForIdle = false;
+    return;
+  }
+
+  if (isSongSuppressed || isMicMuted) {
+    sendGeminiAudioStreamEnd();
+    if (!geminiPausedForIdle && !idlePauseTimeout) {
+      idlePauseTimeout = setTimeout(() => {
+        idlePauseTimeout = null;
+        pauseGeminiSocketsForIdle(isSongSuppressed ? 'Paused (song)' : 'Paused (muted)');
+      }, GEMINI_IDLE_PAUSE_MS);
+    }
+    return;
+  }
+
+  clearIdlePauseTimer();
+  if (geminiPausedForIdle) {
+    geminiPausedForIdle = false;
+    logDebug('Speech resumed after idle pause. Reconnecting Gemini Live session...', 'info');
+    updateConnectionStatus('connecting', 'Reconnecting...');
+    connectGeminiSockets();
+  }
+}
+
 function closeGeminiSockets() {
   for (const channelId of [1, 2]) {
     if (!isRunning) drainQueue[channelId] = [];
@@ -2161,6 +2232,8 @@ function closeGeminiSockets() {
 
 function connectGeminiSockets() {
   if (!isRunning || !sessionConfig) return;
+  clearIdlePauseTimer();
+  geminiPausedForIdle = false;
   clearTimeout(setupTimeout);
   closeGeminiSockets();
   sessionGeneration++;
@@ -2219,10 +2292,13 @@ function markSocketReady(channelId, generation) {
   // Audio captured while the first connection was being set up is not speech
   // that was lost; count losses from the moment translation is live.
   if (sessionStarting) resetAudioLossCounters();
+  if (isMicMuted || isSongSuppressed) syncGeminiIdlePauseState();
 }
 
 function scheduleReconnect(reason, generation = sessionGeneration) {
   if (!isRunning || generation !== sessionGeneration || reconnectTimeout) return;
+  clearIdlePauseTimer();
+  geminiPausedForIdle = false;
   clearTimeout(setupTimeout);
   setupTimeout = null;
   closeGeminiSockets();
@@ -2458,10 +2534,18 @@ function setupSocket(ws, channelId, targetLanguage, echoTargetLanguage, sourceLa
     }
     console.log(`WebSocket ${channelId} connection closed:`, event);
     logDebug(`WebSocket ${channelId} connection closed. Code: ${event.code} | Reason: ${event.reason || 'None provided'}`, "info");
+    if (isInactivityClose(event.code, event.reason)) {
+      if (isSongSuppressed || isMicMuted) {
+        pauseGeminiSocketsForIdle(isSongSuppressed ? 'Paused (song)' : 'Paused (muted)');
+        return;
+      }
+      scheduleReconnect(`Gemini closed an idle connection on channel ${channelId}.`, generation);
+      return;
+    }
     if (event.code === 1008 || event.code === 1011) {
       setDiagnostic(event.reason || 'Gemini connection was rejected by the host app.', 'error');
     }
-    if ([1002, 1003, 1007, 1008].includes(event.code)) {
+    if (isFatalGeminiClose(event.code, event.reason)) {
       stopForGeminiError(event.reason || `WebSocket closed with code ${event.code}`);
       return;
     }
@@ -2493,6 +2577,8 @@ function disconnectSession(clearSubtitles = true) {
   micDeviceSelect.disabled = false;
   sessionGeneration++;
   stopSessionTimer();
+  clearIdlePauseTimer();
+  geminiPausedForIdle = false;
   clearTimeout(reconnectTimeout);
   clearTimeout(setupTimeout);
   reconnectTimeout = null;

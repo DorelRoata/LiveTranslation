@@ -1,5 +1,7 @@
-export const GEMINI_LIVE_MODEL = 'models/gemini-3.5-live-translate-preview';
+export const GEMINI_LIVE_MODEL = 'models/gemini-4-live-translate';
 export const GEMINI_AUDIO_MIME = 'audio/pcm;rate=16000';
+// Close paused Live API sockets cleanly before Google's 120 s inactivity timeout (WS 1008).
+export const GEMINI_IDLE_PAUSE_MS = 90_000;
 
 const GEMINI_LANGUAGE_ALIASES = Object.freeze({
   pt: 'pt-BR',
@@ -74,14 +76,31 @@ export function buildGeminiAudioMessage(base64Pcm) {
   };
 }
 
+export function buildGeminiAudioStreamEndMessage() {
+  return {
+    realtimeInput: {
+      audioStreamEnd: true
+    }
+  };
+}
+
+export function isInactivityClose(code, reason = '') {
+  return code === 1008 && /\b(?:inactiv(?:e|ity)|idle|timed?\s*out)\b/i.test(String(reason || ''));
+}
+
+export function isFatalGeminiClose(code, reason = '') {
+  return [1002, 1003, 1007, 1008].includes(code) && !isInactivityClose(code, reason);
+}
+
 export function shouldReconnectOnNetworkOnline({
   isRunning = false,
+  pausedForIdle = false,
   reconnectPending = false,
   primaryReady = false,
   secondaryEnabled = false,
   secondaryReady = false
 } = {}) {
-  if (!isRunning) return false;
+  if (!isRunning || pausedForIdle) return false;
   if (reconnectPending) return true;
   if (!primaryReady) return true;
   if (secondaryEnabled && !secondaryReady) return true;

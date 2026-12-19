@@ -5,7 +5,7 @@
 import { getLanguageName } from './system-setup.js';
 import { parseReference } from './bible-references.js';
 
-export const NOTES_MODEL = 'gemini-flash-latest';
+export const NOTES_MODEL = 'gemini-4-hydrogen';
 export const NOTES_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 export const VERSE_SECONDS_OPTIONS = Object.freeze([30, 60, 90, 120, 180]);
 export const BIBLE_SIZE_OPTIONS = Object.freeze(['sm', 'md', 'lg', 'xl', '2xl']);
@@ -123,7 +123,6 @@ export function buildNotesRequest({ transcript = '', translation = '', codes = [
     contents: [{ role: 'user', parts: [{ text: sections.join('\n\n') }] }],
     generationConfig: {
       responseMimeType: 'application/json',
-      temperature: 0.3,
       responseSchema: {
         type: 'object',
         properties: {

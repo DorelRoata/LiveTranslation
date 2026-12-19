@@ -2,13 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildGeminiAudioMessage,
+  buildGeminiAudioStreamEndMessage,
   buildGeminiSetupMessage,
   canForwardGeminiAudio,
+  GEMINI_IDLE_PAUSE_MS,
   GEMINI_LIVE_MODEL,
   inputTranscriptionConfig,
+  isFatalGeminiClose,
+  isInactivityClose,
   shouldReconnectOnNetworkOnline,
   smoothTranslationLatency
 } from '../src/gemini-live.js';
+
+test('Live Translate uses Gemini 4 Live Translate GA model', () => {
+  assert.equal(GEMINI_LIVE_MODEL, 'models/gemini-4-live-translate');
+  assert.ok(GEMINI_IDLE_PAUSE_MS > 0 && GEMINI_IDLE_PAUSE_MS < 120_000);
+});
 
 test('Live Translate setup omits instructions and keeps transcription at setup top-level', () => {
   const message = buildGeminiSetupMessage({ targetLanguage: 'en', echoTargetLanguage: true });
@@ -142,4 +151,33 @@ test('Live Translate audio uses realtimeInput.audio instead of deprecated mediaC
     }
   });
   assert.equal('mediaChunks' in message.realtimeInput, false);
+});
+
+test('Live Translate flushes buffered audio with realtimeInput.audioStreamEnd', () => {
+  assert.deepEqual(buildGeminiAudioStreamEndMessage(), {
+    realtimeInput: { audioStreamEnd: true }
+  });
+});
+
+test('inactivity 1008 closes are recoverable while auth/policy 1008 closes remain fatal', () => {
+  assert.equal(isInactivityClose(1008, 'Session closed due to client inactivity.'), true);
+  assert.equal(isFatalGeminiClose(1008, 'Session closed due to client inactivity.'), false);
+
+  assert.equal(isInactivityClose(1008, 'API key is not configured.'), false);
+  assert.equal(isFatalGeminiClose(1008, 'API key is not configured.'), true);
+  assert.equal(isFatalGeminiClose(1008, ''), true);
+  assert.equal(isFatalGeminiClose(1007, 'Invalid payload'), true);
+  assert.equal(isFatalGeminiClose(1006, ''), false);
+  assert.equal(isFatalGeminiClose(1011, 'Internal error'), false);
+});
+
+test('network online does not wake sockets parked during an idle song or mute pause', () => {
+  assert.equal(shouldReconnectOnNetworkOnline({
+    isRunning: true,
+    pausedForIdle: true,
+    reconnectPending: false,
+    primaryReady: false,
+    secondaryEnabled: true,
+    secondaryReady: false
+  }), false);
 });

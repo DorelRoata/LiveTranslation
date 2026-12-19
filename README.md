@@ -1,21 +1,50 @@
 # Live Translate
 
-Live Translate is a low-latency, real-time voice translation application powered by the Google Gemini Live Translate WebSocket API (`v1beta`). It can translate one audio source into one or two target languages, play translated speech, and distribute rolling subtitles and audio to projectors, phones, and OBS across a local network.
+![Version](https://img.shields.io/badge/version-v1.7.0-e06c50?style=flat-square)
+![Live Speech Model](https://img.shields.io/badge/Live%20Speech-Gemini%204%20Live%20Translate-4285F4?style=flat-square)
+![Notes Model](https://img.shields.io/badge/Message%20Notes-Gemini%204%20Hydrogen-34A853?style=flat-square)
+![Paraphrasing](https://img.shields.io/badge/Paraphrasing-Gemini%20Flash--Lite-FBBC04?style=flat-square)
+![Node.js](https://img.shields.io/badge/Node.js-20.19%2B%20%7C%2022.12%2B-339933?style=flat-square)
 
-The current application version is `v1.6.0`. See [Changelog](./docs/CHANGELOG.md) for what changed and why.
+Live Translate is a low-latency, real-time church and event voice translation application powered by **Google Gemini 4 Live Translate** (`models/gemini-4-live-translate`, `v1beta` WebSocket API), **Gemini 4 Hydrogen** (`gemini-4-hydrogen`) for optional live sermon notes, and **Gemini Flash-Lite** for optional 4-level subtitle paraphrasing. It translates one audio source into one or two target languages simultaneously, plays natural translated speech, matches spoken Bible passages against real translations, and distributes rolling subtitles and audio to projectors, phones, and OBS across a local network.
+
+The current application version is `v1.7.0`. See [Changelog](./docs/CHANGELOG.md) for what changed and why.
+
+## What's New in `v1.7.0`
+
+| Upgrade | Benefit for Live Services |
+| :--- | :--- |
+| **`models/gemini-4-live-translate`** | Cuts initial translation startup roughly in half (**under 2 seconds**), extends continuous streaming up to **60 minutes** with transparent server-side refreshes, improves cross-language fidelity across 70+ languages, and adds built-in **speaker echo handling**. |
+| **`gemini-4-hydrogen` Message Notes** | Upgrades live sermon summaries to `gemini-4-hydrogen` (with `gemini-3.5-flash-lite` fallback and deprecated `temperature` removed) to cut fabricated claims by >5× while staying grounded strictly in the transcript. |
+| **120 s Inactivity Timeout Resilience** | Automatically flushes buffered speech (`audioStreamEnd`) and cleanly parks idle Gemini sockets after **90 seconds** during long worship songs or mic mutes, then reconnects seamlessly (bridged by the 1.5 s pre-roll buffer) when speech resumes—eliminating `WS 1008` session drops. |
 
 ## Screenshots
 
-### Translation dashboard
+### Translation dashboard (`v1.7.0`)
 
 ![Main Translation Dashboard](./screenshots/dashboard.png)
 
-### Projector subtitles
+### Sanctuary projector with live Bible verse pop-ups
 
 ![Projector Subtitles Screen](./screenshots/projector.png)
 
+## Architecture
+
+```mermaid
+flowchart LR
+    MIC["Pulpit Mic / Mixer / Remote Audio\n16 kHz PCM (100 ms frames)"] --> HOST["Live Translate Host\nHTTPS :5173 + OBS HTTP :5174"]
+    HOST -->|"WebSocket Proxy (v1beta)\n1 or 2 target languages"| G4LT["Gemini 4 Live Translate\nmodels/gemini-4-live-translate"]
+    G4LT -->|"24 kHz Translated Audio\n+ Input/Output Captions"| HOST
+    HOST -->|"Optional 4-Level Polish"| PARA["Gemini Flash-Lite\nOptional Live Paraphrasing"]
+    HOST -->|"Live Transcript"| G4H["Gemini 4 Hydrogen\nOptional Message Notes"]
+    HOST -->|"Rule-Based Verse Match\n+ Reading Follow"| BIBLE["Local Bible Cache\nKJV / NKJV / NIV / ESV / Cornilescu / Synodal"]
+    HOST -->|"WSS Local Relay"| PROJ["Sanctuary Projectors & Phones\nSubtitles, Audio, Bible Cards, Notes"]
+    HOST -->|"HTTP :5174 (No Cert Prompt)"| OBS["OBS Studio Overlay\n1080p Transparent Captions"]
+```
+
 ## Highlights
 
+- Powered by **`models/gemini-4-live-translate`** with <2 s translation startup, 60-minute continuous sessions, and built-in speaker echo handling.
 - Microphone, system-audio, or remote network-audio input at 16 kHz PCM.
 - One or two concurrent Gemini translation sessions.
 - Low-latency translated speech playback at 24 kHz.
@@ -24,15 +53,18 @@ The current application version is `v1.6.0`. See [Changelog](./docs/CHANGELOG.md
 - **Repeat words already in the target language** defaults to off.
 - The Gemini API key is saved on this computer and never shown again after that.
 - Remembered operator settings with a **Reset Settings to Defaults** button.
-- **Bible verse pop-ups**: when the preacher names a passage, its text appears on the screens for a minute, in each language's own Bible. While a passage is read aloud, the card **follows the reading** verse by verse.
+- **Bible verse pop-ups**: when the preacher names a passage, its text appears on the screens for a minute in each language's own Bible (KJV, NKJV, NIV, ESV, WEB, ASV, Cornilescu, Synodal, and more), in full side-to-side high-contrast typography (`S–2XL`). While a passage is read aloud, the card **follows the reading** verse by verse.
 - **Romanian on screen**: the verse also from Cornilescu, and a **Română** layout with the preacher's own words as captions.
-- **Message notes** on one-language screens: the sermon's title, summary, main points, and verses read, written by Gemini and updated as the preacher speaks, with an end-of-sermon recap.
+- **Message notes** on one-language screens: the sermon's title, summary, main points, and verses read, written by **Gemini 4 Hydrogen** (`gemini-4-hydrogen`, fallback `gemini-3.5-flash-lite`) and updated as the preacher speaks, with an end-of-sermon recap.
+- **Optional 4-level live subtitle paraphrasing** (off by default): cleans up mumbled or unstructured speech via Flash-Lite while keeping voice audio direct and live Bible readings verbatim.
+- **Optional Full-Screen mode & Pause Fade**: expand subtitles across the whole screen when no verse is active, and gently glide lines away after a selectable pause (`6s` / `10s` / `15s`).
+- **Opt-in local transcript storage**: host-computer-only crash-safe `.jsonl` + `.md` archive with inline preview and downloads.
 - Selectable **Smooth** subtitle pacing with a 200 ms buffer, plus the original **Live** pacing mode.
-- An optional live **Automatically Ignore Songs** filter that keeps Gemini connected while pausing song audio.
+- An optional live **Automatically Ignore Songs** filter (bundled local MediaPipe/YAMNet) that flushes audio, cleanly parks idle sockets after 90 s ahead of Google's 120 s timeout, and auto-reconnects when speech resumes.
 - A projector/phone subtitle page with wake lock and automatic reconnection.
 - A certificate-free OBS Browser Source endpoint on local HTTP port `5174`.
 - A remote microphone page for another computer or phone.
-- Connection health, diagnostics, manual recovery controls, and safe Mac updates.
+- Connection health, diagnostics, manual recovery controls, and one-click Windows & macOS updates.
 - A gunmetal-gray dashboard with coral, amber, and green status accents.
 
 ## Network addresses and ports
@@ -196,7 +228,7 @@ When the preacher names a passage ("Efeseni 2 cu 16", "John 3:16"), every projec
 - While a passage is read aloud, the card shows the verse being read and the next one. The host compares the words heard with the spoken language's Bible (Cornilescu for Romanian), indexed in a worker thread from the same cache, so a reading is followed even when its reference was misheard or never announced.
 - Screens showing one language also show the verse in the spoken language's Bible, and projectors and phones offer the spoken language itself (**Română**) as a layout.
 - Verse text comes from the getBible API (`api.getbible.net`) for public-domain translations (KJV, WEB, ASV, Cornilescu, Synodal), `bolls.life` for NKJV and ESV, and GitHub/jsDelivr (`aruljohn/Bible-niv`) for NIV, and is cached on the host in `bible-cache` beside `config.json`.
-- When **Summary & points** is enabled, notes are written by a Gemini text model (`gemini-flash-latest`) using the saved API key, about every minute and a half while the preacher speaks. This is separate from the Live Translate connection and does not affect it.
+- When **Summary & points** is enabled, notes are written by **Gemini 4 Hydrogen** (`gemini-4-hydrogen`, falling back to `gemini-3.5-flash-lite`) using the saved API key, about every minute and a half while the preacher speaks. This is separate from the Live Translate connection and does not affect it.
 - The **Bible & message notes** card on the dashboard turns **Bible verse pop-ups** and **Summary & points** on or off for every screen, adjusts the **Bible text** size (**Small (`S`)**, **Medium (`M`)**, **Large (`L`)** default, **Extra Large (`XL`)**, **`2XL`**) for both single- and dual-language views, sets how long a verse stays, starts notes for a new preacher, and shows any verse on demand. Each screen can also toggle **Summary** or **Bible** for itself. The OBS overlay never shows them.
 
 Settings are saved on the host in `message-notes.json` beside `config.json`.
@@ -208,7 +240,7 @@ Local transcript saving is **off by default**. Turn on the **Save locally** togg
 - When enabled, each session is stored as a crash-safe append-only `.jsonl` journal and an atomically updated `.md` Markdown transcript with `[HH:MM:SS]` timestamped paragraphs for every active language.
 - Transcript storage, the **Save locally** switch, and **Saved Transcripts** downloads are available **only on the local computer running the server** (hidden and blocked on other computers, laptops, phones, and OBS). Turning **Save locally** off finishes and saves the current file and stops recording further words; the preference is saved in `transcript-settings.json` beside `config.json`.
 - Open **Saved Transcripts** below the live transcript panels on the host dashboard to view the exact folder path, preview any saved session inline, download `.md` / `.txt` / `.json`, start a new file, or delete old files.
-- **Clear screens** and automatic 9-minute Gemini session rotations never erase or split the saved transcript; a new file starts on **New file**, **New message**, or after 30 minutes of silence.
+- **Clear screens** and automatic Gemini session refreshes never erase or split the saved transcript; a new file starts on **New file**, **New message**, or after 30 minutes of silence.
 
 ## Remote microphone and laptop control
 
@@ -247,7 +279,7 @@ When two microphones are combined into the same input, Live Translate cannot rel
 
 - Two consecutive song-like windows are required before pausing, preventing a brief musical sound from stopping a speaker.
 - Three consecutive speech-dominant windows are required before resuming.
-- While paused, new audio is not sent to Gemini, pending translated playback is stopped, and new translation output is discarded. The Gemini session stays connected.
+- While paused, new audio is not sent to Gemini, pending translated playback is stopped, and new translation output is discarded. Buffered audio is flushed (`audioStreamEnd`) and if a song lasts past 90 seconds the idle Gemini socket closes cleanly ahead of Google's 120-second inactivity timeout, then reconnects automatically (bridged by the 1.5 s pre-roll buffer) when speech resumes.
 - Turning the switch off resumes translation immediately.
 - If the classifier cannot load or fails, the filter fails open: the dashboard shows an error and translation continues normally.
 
@@ -260,7 +292,7 @@ The saved **Subtitle Pace** setting offers two modes:
 - **Smooth (default):** waits 200 ms after an idle period, displays short one-to-three-word phrases, eases continuously from about `185 ms` toward `45 ms` as backlog grows, and targets a maximum oldest-word delay of 1.5 seconds. Commas and sentence endings receive natural pauses that shrink during catch-up.
 - **Live (Legacy / Lowest Delay):** preserves the original immediate word-by-word thresholds of `160`, `110`, `70`, and `30 ms`, with the original line-break pauses.
 
-Both modes use sentence punctuation (`.`, `?`, `!`) and a 60-character fallback for line locking. The built-in Gemini instruction also requests continuous short phrases, natural cadence, no repetition of emitted text, and no long response gaps. Prompt guidance can improve phrase structure but cannot guarantee API timing; the client-side queue provides the deterministic smoothing. There is no separate speed control for Gemini's spoken translation.
+Both modes use sentence punctuation (`.`, `?`, `!`) and a 60-character fallback for line locking. The client-side subtitle queue provides deterministic screen pacing without altering Gemini's spoken translation speed.
 
 ## Browser and macOS permissions
 

@@ -2,6 +2,15 @@
 
 This file is the operator-facing record of Live Translate releases: what changed, and why. Newest first.
 
+## v1.7.0 — Gemini 4 Live Translate, Gemini 4 Hydrogen notes, and 120s inactivity timeout resilience
+
+**Why:** Google released **Gemini 4 Live Translate** (`gemini-4-live-translate`, GA) as the drop-in successor to `gemini-3.5-live-translate-preview`, cutting initial translation latency nearly in half (under 2 s), extending continuous sessions up to 60 minutes, and adding native speaker echo handling at the same pricing. Meanwhile, Message Notes still pointed at `gemini-flash-latest` with a deprecated `temperature: 0.3` parameter, and Live API's 120-second inactivity timeout (`WS 1008`) could previously halt an entire session during long worship songs or mic mutes.
+
+**What changed:**
+- **Upgraded to `models/gemini-4-live-translate`.** Roughly 2× faster translation start (< 2 s), up to 60-minute continuous sessions with transparent server-side connection refreshes (eliminating forced 9-minute mid-sermon rotations), stronger cross-language fidelity across 70+ languages, and built-in speaker echo handling.
+- **Upgraded Message Notes to `gemini-4-hydrogen` (fallback `gemini-3.5-flash-lite`).** Switched `NOTES_MODEL` in `src/message-notes.js` to `gemini-4-hydrogen` and removed deprecated `temperature: 0.3`, sharply reducing fabricated claims in live sermon summaries while preserving strict JSON schema grounding.
+- **Worship-song & mute 120s inactivity timeout resilience.** Pausing audio during songs or mic mute now immediately flushes buffered speech (`audioStreamEnd`), cleanly closes idle Gemini sockets at 90 seconds (ahead of Google's 120-second `1008` cutoff), and auto-reconnects seamlessly when speech resumes using the 1.5 s pre-roll buffer. Unexpected `1008` inactivity closes now recover automatically instead of triggering a fatal configuration alert, while real auth/policy errors still stop fast.
+
 ## v1.6.0 — Optional 4-level live subtitle paraphrasing for unclear or mumbled speakers
 
 **Why:** When a speaker mumbles, restarts mid-sentence, or lacks clear sentence structure, literal word-for-word translation can become hard for audiences to follow on projector and phone screens. Operators needed an optional, off-by-default paraphrasing control with selectable strength that cleans up subtitles live without disturbing clear speakers, Bible readings, or low-latency translated voice audio.

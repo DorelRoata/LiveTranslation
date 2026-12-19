@@ -237,7 +237,7 @@ When enabled:
 
 1. The browser loads the on-device MediaPipe/YAMNet classifier from the Live Translate server. Its runtime and model are bundled locally, so first use does not require access to an external CDN.
 2. The same 16 kHz audio used by translation is classified locally, including microphone, system-audio, and network-audio sources.
-3. Two consecutive song-like windows pause the audio feed. Pending translated playback stops and subsequent Gemini translation output is ignored, but the session remains connected.
+3. Two consecutive song-like windows pause the audio feed, flush buffered audio with `audioStreamEnd`, stop pending translated playback, and ignore subsequent Gemini translation output. If a song runs past 90 seconds, the idle Gemini socket closes cleanly ahead of Google's 120-second inactivity timeout and reconnects automatically (bridged by the 1.5 s pre-roll buffer) when speech resumes.
 4. The status under the switch changes to **Song detected — translation paused**.
 5. Three consecutive speech-dominant windows resume translation automatically. Turning the switch off resumes immediately.
 

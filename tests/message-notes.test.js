@@ -70,6 +70,7 @@ test('the request asks for every screen language and carries the notes already s
   assert.match(text, /Notes on screen now/);
   assert.deepEqual(request.generationConfig.responseSchema.properties.title.required, ['en', 'ru']);
   assert.equal(request.generationConfig.responseMimeType, 'application/json');
+  assert.equal('temperature' in request.generationConfig, false);
 });
 
 test("Gemini's notes are mapped to screen lanes, trimmed, and checked", () => {
@@ -332,7 +333,7 @@ test('notes are written by Gemini for each screen language and the verses it nam
   for (let i = 0; i < 6; i++) await flush();
 
   assert.equal(requests.length, 1);
-  assert.match(requests[0].url, /models\/gemini-flash-latest:generateContent$/);
+  assert.match(requests[0].url, /models\/gemini-4-hydrogen:generateContent$/);
   assert.equal(requests[0].body.generationConfig.thinkingConfig.thinkingLevel, 'low');
   const state = run.last();
   assert.equal(state.status.state, 'ready');
@@ -359,7 +360,7 @@ test('an older model without thinking levels, or a missing model, still produces
     fetchImpl: async (url, init) => {
       const body = JSON.parse(init.body);
       tried.push(`${url.match(/models\/([^:]+)/)[1]}${body.generationConfig.thinkingConfig ? '+thinking' : ''}`);
-      if (url.includes('gemini-flash-latest')) return geminiReply('models/gemini-flash-latest is not found', { status: 404 });
+      if (url.includes('gemini-4-hydrogen')) return geminiReply('models/gemini-4-hydrogen is not found', { status: 404 });
       if (body.generationConfig.thinkingConfig) return geminiReply('Thinking level is not supported for this model.', { status: 400 });
       return geminiReply({ title: { en: 'Grace', ru: 'Благодать' }, summary: { en: '', ru: '' }, points: [], verses: [] });
     }
@@ -367,7 +368,7 @@ test('an older model without thinking levels, or a missing model, still produces
   run.engine.applySettings({ notes: true });
   run.engine.addSource('Harul lui Dumnezeu este de ajuns pentru noi toți. '.repeat(16));
   for (let i = 0; i < 8; i++) await flush();
-  assert.deepEqual(tried, ['gemini-flash-latest+thinking', 'gemini-3.5-flash-lite+thinking', 'gemini-3.5-flash-lite']);
+  assert.deepEqual(tried, ['gemini-4-hydrogen+thinking', 'gemini-3.5-flash-lite+thinking', 'gemini-3.5-flash-lite']);
   assert.equal(run.last().notes.title.lang1, 'Grace');
 });
 
