@@ -40,16 +40,25 @@ export function getPauseFadeStepDelay(mode, remainingVisibleLines) {
 
 // Calculates how many subtitle lines fit cleanly inside a container height
 // without clipping the bottom line.
-export function computeFullScreenLineCount({ availableHeight, lineHeightPx, lineGapPx = 0, fallbackLines = 3 }) {
+export function computeFullScreenLineCount({
+  availableHeight,
+  lineHeightPx,
+  lineGapPx = 0,
+  fallbackLines = 3,
+  minLines = MIN_FULLSCREEN_LINES,
+  maxLines = MAX_FULLSCREEN_LINES
+}) {
   const height = Number(availableHeight);
   const lineHeight = Number(lineHeightPx);
   const gap = Math.max(0, Number(lineGapPx) || 0);
   const stride = lineHeight + gap;
+  const floorMin = Math.max(1, Number(minLines) || 1);
+  const ceilMax = Math.max(floorMin, Number(maxLines) || MAX_FULLSCREEN_LINES);
   if (!Number.isFinite(height) || !Number.isFinite(stride) || height <= 0 || stride <= 0) {
-    return Math.max(MIN_FULLSCREEN_LINES, Number(fallbackLines) || 3);
+    return Math.max(floorMin, Math.min(ceilMax, Number(fallbackLines) || 3));
   }
   const fit = Math.floor(height / stride);
-  return Math.max(MIN_FULLSCREEN_LINES, Math.min(MAX_FULLSCREEN_LINES, fit));
+  return Math.max(floorMin, Math.min(ceilMax, fit));
 }
 
 // Counts how many non-empty lines are currently displayed on screen for a lane.

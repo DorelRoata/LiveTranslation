@@ -332,27 +332,78 @@ export function createMessageNotesView({ panel, floats, recapOverlay, onLayoutCh
     }
   }
 
-  // --- Two languages: a verse at the top of each half -------------------------
+  // --- Two languages: a verse cleanly below each language's subtitles ---------
+  const floatFadeOut = {};
+
+  function cancelFloatFadeOut(lane, float) {
+    const anim = floatFadeOut[lane];
+    if (anim) {
+      floatFadeOut[lane] = null;
+      anim.cancel();
+    }
+    delete float.dataset.leaving;
+  }
+
   function renderFloats() {
-    const show = Boolean(state) && view.verses && !view.obs && view.mode === 'both' && verseActive();
+    const dualActive = Boolean(state) && !view.obs && view.mode === 'both';
+    const show = dualActive && view.verses && verseActive();
     const bibleSize = normalizeBibleSize(state?.settings?.bibleSize);
     let layoutChanged = false;
     for (const [lane, float] of Object.entries(floats)) {
       const prevSize = float.dataset.bibleSize || '';
-      const wasVisible = !float.hidden;
+      const wasLeaving = float.dataset.leaving === '1';
+      const wasVisible = !float.hidden && !wasLeaving;
       float.dataset.bibleSize = bibleSize;
       const passage = show ? (state.verse.lanes?.[lane]) : null;
       const nowVisible = Boolean(passage);
-      float.hidden = !nowVisible;
-      if (wasVisible !== nowVisible || (nowVisible && prevSize !== bibleSize)) {
-        layoutChanged = true;
-      }
-      if (!passage) {
+
+      if (!nowVisible) {
         shown.floatContentKeys[lane] = '';
         shown.floatPrimaryKeys[lane] = '';
         shown.floatTimers[lane] = null;
+
+        // Instant hide if leaving dual-language mode, entering OBS, reduced motion, or already hidden.
+        if (float.hidden || !dualActive || reducedMotion.matches || typeof float.animate !== 'function') {
+          const hadBox = !float.hidden;
+          cancelFloatFadeOut(lane, float);
+          float.hidden = true;
+          if (hadBox) layoutChanged = true;
+          continue;
+        }
+        if (wasLeaving) continue;
+
+        float.dataset.leaving = '1';
+        float.getAnimations?.().forEach(animation => animation.cancel());
+        const anim = float.animate([
+          { opacity: 1, transform: 'translateY(0)' },
+          { opacity: 0, transform: 'translateY(6px)' }
+        ], {
+          duration: 180,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'forwards'
+        });
+        floatFadeOut[lane] = anim;
+        anim.onfinish = () => {
+          if (floatFadeOut[lane] !== anim) return;
+          floatFadeOut[lane] = null;
+          delete float.dataset.leaving;
+          float.hidden = true;
+          anim.cancel();
+          onLayoutChange?.();
+        };
+        anim.oncancel = () => {
+          if (floatFadeOut[lane] === anim) floatFadeOut[lane] = null;
+        };
         continue;
       }
+
+      const wasHiddenBefore = float.hidden;
+      cancelFloatFadeOut(lane, float);
+      float.hidden = false;
+      if (wasHiddenBefore || wasLeaving || prevSize !== bibleSize) {
+        layoutChanged = true;
+      }
+
       const following = Boolean(state.verse.following);
       const refLabel = followLabel(passage.label, following);
       const limit = following ? 1 : 0;
@@ -368,9 +419,9 @@ export function createMessageNotesView({ panel, floats, recapOverlay, onLayoutCh
 
         if (!wasVisible) {
           animateSmooth(float, [
-            { opacity: 0, transform: 'translateY(-4px)' },
+            { opacity: 0, transform: 'translateY(6px)' },
             { opacity: 1, transform: 'translateY(0)' }
-          ], 220);
+          ], 200);
         } else if (primaryKey !== shown.floatPrimaryKeys[lane]) {
           animateSmooth(text, [{ opacity: 0.72 }, { opacity: 1 }], 180);
         }

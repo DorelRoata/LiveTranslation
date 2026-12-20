@@ -110,12 +110,19 @@ test('dashboard and projector markup/CSS wire S-2XL text range, Arial font, dual
     assert.match(subtitlesHtml, new RegExp(`\\.message-panel\\[data-bible-size="${size}"\\],\\s*\\.verse-float\\[data-bible-size="${size}"\\]`));
   }
 
-  // .verse-float must not reset --bible-scale after [data-bible-size] rules, and spans side to side.
+  // .verse-float must not reset --bible-scale, sits below subtitles (order: 1), and spans side to side.
   const verseFloatBlock = subtitlesHtml.match(/\.verse-float\s*\{[^}]*\}/)?.[0] || '';
   assert.ok(verseFloatBlock.length > 0, '.verse-float rule exists');
   assert.doesNotMatch(verseFloatBlock, /--bible-scale\s*:/, '.verse-float must not override --bible-scale');
+  assert.match(verseFloatBlock, /order:\s*1\b/);
+  assert.match(verseFloatBlock, /border-left:\s*4px solid var\(--scripture\)/);
   assert.match(verseFloatBlock, /width:\s*100%/);
   assert.match(verseFloatBlock, /max-width:\s*none/);
+
+  // Dual-language subtitles stay top-anchored and never shrink --subtitle-budget-vh when a Bible verse appears.
+  assert.match(subtitlesHtml, /body:not\(\.single-language-layout\):not\(\.obs-mode\)\s+\.section\s*\{[^}]*justify-content:\s*flex-start/);
+  assert.match(subtitlesHtml, /body:not\(\.single-language-layout\):not\(\.obs-mode\)\s+\.text\s*\{[^}]*justify-content:\s*flex-start/);
+  assert.doesNotMatch(subtitlesHtml, /\.section:has\(\.verse-float[^)]*\)\s*\{[^}]*--subtitle-budget-vh/);
 
   // .mp-scripture spans side to side while QR clearance remains intact.
   const mpScriptureBlock = subtitlesHtml.match(/\.mp-scripture\s*\{[^}]*\}/)?.[0] || '';

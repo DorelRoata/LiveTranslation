@@ -68,6 +68,24 @@ test('computeFullScreenLineCount calculates clean viewport capacity without clip
     lineGapPx: 4,
     fallbackLines: 3
   }), 2);
+
+  // Dual-language with a verse card below: keeps full 3 lines at L, trims cleanly to 2 at 2XL without shrinking font
+  assert.equal(computeFullScreenLineCount({
+    availableHeight: 330,
+    lineHeightPx: 87,
+    lineGapPx: 4,
+    fallbackLines: 3,
+    minLines: 1,
+    maxLines: 3
+  }), 3);
+  assert.equal(computeFullScreenLineCount({
+    availableHeight: 320,
+    lineHeightPx: 127,
+    lineGapPx: 4,
+    fallbackLines: 3,
+    minLines: 1,
+    maxLines: 3
+  }), 2);
 });
 
 test('popOldestDisplayedLine peels visible lines top-down and preserves seq for clean resume', () => {

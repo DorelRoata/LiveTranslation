@@ -1,6 +1,6 @@
 # Live Translate
 
-![Version](https://img.shields.io/badge/version-v1.7.1-e06c50?style=flat-square)
+![Version](https://img.shields.io/badge/version-v1.7.2-e06c50?style=flat-square)
 ![Live Speech Model](https://img.shields.io/badge/Live%20Speech-Gemini%204%20Live%20Translate-4285F4?style=flat-square)
 ![Notes Model](https://img.shields.io/badge/Message%20Notes-Gemini%204%20Hydrogen-34A853?style=flat-square)
 ![Paraphrasing](https://img.shields.io/badge/Paraphrasing-Gemini%20Flash--Lite-FBBC04?style=flat-square)
@@ -8,12 +8,13 @@
 
 Live Translate is a low-latency, real-time church and event voice translation application powered by **Google Gemini 4 Live Translate** (`models/gemini-4-live-translate`, `v1beta` WebSocket API), **Gemini 4 Hydrogen** (`gemini-4-hydrogen`) for optional live sermon notes, and **Gemini Flash-Lite** for optional 4-level subtitle paraphrasing. It translates one audio source into one or two target languages simultaneously, plays natural translated speech, matches spoken Bible passages against real translations, and distributes rolling subtitles and audio to projectors, phones, and OBS across a local network.
 
-The current application version is `v1.7.1`. See [Changelog](./docs/CHANGELOG.md) for what changed and why.
+The current application version is `v1.7.2`. See [Changelog](./docs/CHANGELOG.md) for what changed and why.
 
 ## What's New in `v1.7.x`
 
 | Upgrade | Benefit for Live Services |
 | :--- | :--- |
+| **Smooth Dual-Language Bible Cards (`v1.7.2`)** | Places each language's Bible verse cleanly **below** its top-anchored subtitles with quick fade-in (`200 ms`) and fade-out (`180 ms`) transitions while keeping subtitle font size 100% locked—eliminating vertical jumps, font shrinking, and mid-sentence re-wrapping. |
 | **`models/gemini-4-live-translate`** | Cuts initial translation startup roughly in half (**under 2 seconds**), extends continuous streaming up to **60 minutes** with transparent server-side refreshes, improves cross-language fidelity across 70+ languages, and adds built-in **speaker echo handling**. |
 | **Faster Bible Read-Along (`v1.7.1`)** | Advances to the immediate next verse on **4 matching words** (2 trigrams) during active readings—catching **100% (42/42)** of verses in recorded Psalms 50–51 benchmarks up to **1.07 s faster**, pre-fetching announced and upcoming chapters in the background, and cutting redundant relay broadcasts by **~70%**. |
 | **`gemini-4-hydrogen` Message Notes** | Upgrades live sermon summaries to `gemini-4-hydrogen` (with `gemini-3.5-flash-lite` fallback and deprecated `temperature` removed) to cut fabricated claims by >5× while staying grounded strictly in the transcript. |

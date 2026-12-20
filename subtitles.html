@@ -188,35 +188,24 @@
       max-height: 100%;
       height: 100%;
     }
-    body:not(.single-language-layout)[data-subtitle-fullscreen="true"]:not(.obs-mode) .section:not(:has(.verse-float:not([hidden]))) {
+    /* Dual-language layout: anchor each language's subtitles at the top of its
+       half and keep the font size locked when a Bible verse fades in below, so
+       subtitles never jump or re-wrap mid-sentence. */
+    body:not(.single-language-layout):not(.obs-mode) .section {
+      justify-content: flex-start;
+    }
+    body:not(.single-language-layout):not(.obs-mode) .text {
+      flex: 1 1 0;
+      justify-content: flex-start;
+      padding-top: clamp(0.6rem, 1.6vh, 1.25rem);
+      padding-bottom: 0.35rem;
+    }
+    body:not(.single-language-layout)[data-subtitle-fullscreen="true"]:not(.obs-mode) .section {
       --subtitle-budget-vh: 44vh;
       --subtitle-max-by-lines: 44vh;
     }
     body:not(.single-language-layout)[data-subtitle-fullscreen="true"]:not(.obs-mode) .section:not(:has(.verse-float:not([hidden]))) .text {
-      flex: 1 1 auto;
-      height: 100%;
-      justify-content: flex-start;
-      padding-top: clamp(0.6rem, 1.6vh, 1.25rem);
       padding-bottom: clamp(0.5rem, 1.4vh, 1rem);
-    }
-    body:not(.single-language-layout) .section:has(.verse-float:not([hidden])) {
-      --subtitle-budget-vh: 23vh;
-    }
-    body:not(.single-language-layout) .section:has(.verse-float[data-bible-size="sm"]:not([hidden])),
-    body:not(.single-language-layout) .section:has(.verse-float[data-bible-size="md"]:not([hidden])) {
-      --subtitle-budget-vh: 26vh;
-    }
-    body:not(.single-language-layout) .section:has(.verse-float[data-bible-size="xl"]:not([hidden])) {
-      --subtitle-budget-vh: 21vh;
-    }
-    body:not(.single-language-layout) .section:has(.verse-float[data-bible-size="2xl"]:not([hidden])) {
-      --subtitle-budget-vh: 19vh;
-    }
-    .section:has(.verse-float:not([hidden])) .text {
-      flex: 1 1 0;
-      justify-content: center;
-      padding-top: 0.25rem;
-      padding-bottom: 0.5rem;
     }
     .text {
       flex: 1 1 auto;
@@ -699,20 +688,21 @@
       border-color: var(--scripture);
     }
 
-    /* Two languages: the verse sits cleanly at the top of each language's half. */
+    /* Two languages: the verse sits cleanly below each language's subtitles. */
     .verse-float {
       --bible-float-size: clamp(1.1rem, min(1.9vw, 3.3vh), 2.5rem);
       --scripture: #ffd166;
-      order: -1;
+      order: 1;
       flex: 0 0 auto;
       align-self: stretch;
       width: 100%;
       max-width: none;
-      margin: 0.1rem 0 0.3rem;
+      margin: 0.2rem 0 0.1rem;
       box-sizing: border-box;
-      padding: 0.45em 1em 0.5em;
-      border: 1.5px solid rgba(255, 209, 102, 0.48);
-      border-radius: 12px;
+      padding: 0.45em 1em 0.5em 0.9em;
+      border: 1px solid rgba(255, 209, 102, 0.24);
+      border-left: 4px solid var(--scripture);
+      border-radius: 10px;
       background: rgba(12, 16, 20, 0.94);
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
       font-size: calc(var(--bible-float-size) * var(--bible-scale, 1));
@@ -1071,7 +1061,7 @@
       <button class="control-btn active" id="btn-verses-toggle" type="button" aria-pressed="true">Bible On</button>
     </div>
     <div style="width: 1px; height: 1.5rem; background: rgba(255,255,255,0.1);"></div>
-    <span style="font-size: 0.65rem; color: rgba(255,255,255,0.3); font-weight: 500; font-family: monospace;">v1.7.1</span>
+    <span style="font-size: 0.65rem; color: rgba(255,255,255,0.3); font-weight: 500; font-family: monospace;">v1.7.2</span>
   </div>
 
   <div class="container" id="subtitles-container">

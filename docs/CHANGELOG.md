@@ -2,6 +2,15 @@
 
 This file is the operator-facing record of Live Translate releases: what changed, and why. Newest first.
 
+## v1.7.2 — Smooth dual-language Bible transitions below locked-size subtitles
+
+**Why:** On dual-language (`Both`) projector screens, displaying each language's Bible verse *above* its subtitles pushed both subtitle lanes downward when verses appeared and snapped them back up when verses cleared, while shrinking `--subtitle-budget-vh` caused the subtitle text to jump in size and re-wrap mid-sentence.
+
+**What changed:**
+- **Bible verses positioned below top-anchored dual-language subtitles.** Moved `.verse-float` below `.text` (`order: 1`) with the same `4 px` gold left accent bar as single-language cards and pinned both dual-language halves to `justify-content: flex-start`, so subtitles stay completely still when verses enter or leave.
+- **Locked subtitle font size with flicker-free line fitting.** Removed the `.section:has(.verse-float)` `--subtitle-budget-vh` shrink rules (`23vh–19vh`) and locked the Full-Screen dual-language budget across verse show/hide transitions. Added `syncLaneAfterVerseChange` in `src/subtitles.js` and bounded line-capacity fitting so subtitles keep their exact font size and never re-wrap or flicker—only trimming excess top lines cleanly if tall text (`XL`/`2XL`, 4–5 lines, or Full Screen) needs space above a verse.
+- **Quick fade-in and fade-out transitions.** Updated `renderFloats()` in `src/message-notes-view.js` to fade dual-language Bible cards smoothly upward on entry (`200 ms`) and downward on exit (`180 ms`) before hiding, safely canceling if a new verse arrives mid-fade and hiding immediately on layout changes, OBS mode, or reduced-motion settings.
+
 ## v1.7.1 — Faster Bible read-along tracking, background chapter pre-fetching, and smoother relay updates
 
 **Why:** During live Scripture readings, advancing from verse `N` to `N+1` previously required 5 exact consecutive words (`MIN_SCORE = 3`), so a single speech-recognition variation could lag verse transitions by 1–3 seconds or skip verses (missing 4 of 42 verses in the recorded Psalms 50–51 reading). Crossing into uncached chapters also waited on live Bible API requests, and staying on one verse re-broadcast the full notes state on every ~1-second transcript piece.
